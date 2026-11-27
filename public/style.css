@@ -196,6 +196,38 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .rules { display: flex; flex-direction: column; gap: 12px; font-size: 16px; line-height: 1.45; }
 .lead { font-size: 20px; font-weight: 700; line-height: 1.25; }
 .welcome .btn.outline { align-self: flex-start; }
+
+/* ---- Connexion par un fournisseur ------------------------------------- */
+
+.signin { display: flex; flex-direction: column; gap: 8px; }
+/* Une seule phrase au-dessus des boutons : les boutons disent déjà le reste. */
+.signin-lead { font-size: 17px; font-weight: 700; line-height: 1.3; text-wrap: balance; }
+.providers { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; max-width: 360px; }
+/* Bouton blanc, filet gris et logo en couleurs : la forme que Google et
+   Apple demandent pour leurs boutons, reprise pour tous par cohérence. */
+.btn.provider {
+  gap: 12px;
+  min-height: 48px;
+  padding: 10px 20px;
+  border: 1px solid #747775;
+  background: var(--blanc);
+  color: var(--encre);
+  font-weight: 600;
+  text-decoration: none;
+}
+.btn.provider:hover { background: var(--talus); }
+.provider-logo { flex: none; width: 20px; height: 20px; }
+
+/* "ou joue sans compte", entre deux filets. */
+.or { display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 600; color: var(--gris); }
+.or::before, .or::after { content: ""; flex: 1; height: 1.5px; background: var(--filet); }
+
+/* État du pseudo pendant la saisie : libre en vert, pris en rouge. */
+.pseudo-state { font-size: 14px; font-weight: 600; }
+.pseudo-state:empty { display: none; }
+.pseudo-state.free { color: var(--direction); }
+.pseudo-state.taken { color: var(--rate); }
+.sheet .signin { margin-top: 18px; padding-top: 16px; border-top: 1.5px solid var(--filet); }
 .dev { padding-top: 18px; border-top: 1.5px dashed var(--filet); }
 
 @media (min-width: 900px) {

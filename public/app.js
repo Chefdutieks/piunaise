@@ -8,7 +8,7 @@ const number = new Intl.NumberFormat('fr-FR');
 
 const app = {
   me: null,
-  googleEnabled: false,
+  providers: [],        // fournisseurs de connexion actifs : [{ name, label }]
   devLogin: false,
   attribution: '',
   adminStyleUrl: null,
@@ -587,6 +587,8 @@ function renderFinished() {
   $('shareBtn').hidden = daily.practice;
   $('heroBoard').hidden = daily.practice;
   $('backBtn').hidden = !daily.practice;
+  // Un invité vient de marquer un score qui ne vit que sur ce navigateur.
+  $('heroSignin').hidden = !(app.me.kind === 'guest' && app.providers.length > 0);
   if (!daily.practice) {
     api('/api/leaderboard?scope=day').then((board) => {
       const mine = board.rows.find((r) => r.me);
@@ -759,11 +761,74 @@ function renderAccountChip() {
   if (app.me) chip.textContent = app.me.pseudo;
 }
 
+// ---- Connexion par un fournisseur -----------------------------------------
+
+const providerLabel = (name) => app.providers.find((p) => p.name === name)?.label ?? name;
+
+// "Google", "Google et Apple", "Google, Apple et Discord".
+const listing = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} et ${words.at(-1)}`);
+
+// Bouton de connexion : le logo du fournisseur, puis "Continuer avec ...".
+function providerButton({ name, label }) {
+  const logo = $(`logo-${name}`)?.content.firstElementChild.cloneNode(true);
+  return h('a', { class: 'btn provider', href: `/auth/${name}` }, logo, h('span', { text: `Continuer avec ${label}` }));
+}
+
+// Remplit un bloc de boutons et dit s'il en contient au moins un.
+function fillProviders(containerId, providers) {
+  $(containerId).replaceChildren(...providers.map(providerButton));
+  return providers.length > 0;
+}
+
+// Prévient pendant la saisie si le pseudo est déjà pris, sans attendre l'envoi.
+function watchPseudo(inputId, stateId) {
+  const input = $(inputId);
+  const state = $(stateId);
+  let timer = 0;
+  let asked = 0;
+  const show = (text, tone) => {
+    state.textContent = text;
+    state.className = `pseudo-state ${tone}`;
+  };
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    const value = input.value.trim();
+    const ticket = ++asked;
+    if (value.length < 2) {
+      show('', '');
+      return;
+    }
+    timer = setTimeout(async () => {
+      try {
+        const answer = await api(`/api/pseudo-libre?pseudo=${encodeURIComponent(value)}`);
+        // Une réponse arrivée après une nouvelle frappe ne vaut plus rien.
+        if (ticket === asked) show(answer.message, answer.available ? 'free' : 'taken');
+      } catch {
+        if (ticket === asked) show('', '');
+      }
+    }, 280);
+  });
+  return () => {
+    asked++;
+    clearTimeout(timer);
+    show('', '');
+  };
+}
+
 function openAccount() {
   const { me } = app;
-  $('accountKind').textContent = me.kind === 'google' ? 'Connecté avec Google.' : 'Invité, sans compte. Ta progression est liée à ce navigateur.';
+  const guest = me.kind === 'guest';
+  $('accountKind').textContent = guest
+    ? 'Invité, sans compte. Ta progression est liée à ce navigateur.'
+    : `Connecté avec ${listing(me.providers.map(providerLabel))}.`;
   $('renameInput').value = me.pseudo;
-  $('linkGoogle').hidden = !(me.kind === 'guest' && app.googleEnabled);
+  app.resetRenameState?.();
+  // Un invité voit tous les fournisseurs, un compte ceux qu'il n'a pas encore reliés.
+  const missing = app.providers.filter((p) => !me.providers.includes(p.name));
+  $('accountSignin').hidden = !fillProviders('accountButtons', missing);
+  $('accountSigninLead').textContent = guest
+    ? 'Connecte-toi pour garder ton pseudo et tes scores sur tous tes appareils.'
+    : 'Relie une autre connexion pour ouvrir ce compte avec l\'une ou l\'autre.';
   $('adminLink').hidden = !me.isAdmin;
   $('logoutNote').hidden = me.kind !== 'guest';
   $('accountDialog').showModal();
@@ -957,9 +1022,13 @@ function show(view) {
 
 function showWelcome() {
   show('welcome');
-  $('googleLink').hidden = !app.googleEnabled;
+  const canSignIn = fillProviders('signinButtons', app.providers);
+  $('signin').hidden = !canSignIn;
+  $('orGuest').hidden = !canSignIn;
   $('devForm').hidden = !app.devLogin;
-  $('pseudoInput').focus();
+  // Avec des boutons de connexion au-dessus, le champ du pseudo ne prend pas
+  // la main : sur un téléphone, la page sauterait par-dessus les règles.
+  if (!canSignIn) $('pseudoInput').focus({ preventScroll: true });
 }
 
 async function showGame() {
@@ -984,6 +1053,9 @@ function wire() {
   $('shareBtn').addEventListener('click', copyResult);
   $('heroBoard').addEventListener('click', openBoard);
   $('replayBtn').addEventListener('click', startPractice);
+  $('heroSignin').addEventListener('click', openAccount);
+  watchPseudo('pseudoInput', 'pseudoState');
+  app.resetRenameState = watchPseudo('renameInput', 'renameState');
   $('backBtn').addEventListener('click', backToDaily);
   $('openBoard').addEventListener('click', openBoard);
   $('openAccount').addEventListener('click', openAccount);
@@ -1022,18 +1094,20 @@ function wire() {
 async function init() {
   wire();
   const params = new URLSearchParams(location.search);
-  const fromGoogle = params.get('connexion') === 'google';
+  const cameFrom = params.get('connexion');
   if (params.has('erreur')) toast(params.get('erreur'));
-  if (params.has('erreur') || fromGoogle) history.replaceState(null, '', location.pathname);
+  if (params.has('erreur') || cameFrom) history.replaceState(null, '', location.pathname);
   try {
     const me = await api('/api/me');
     Object.assign(app, {
-      me: me.user, googleEnabled: me.googleEnabled, devLogin: me.devLogin,
+      me: me.user, providers: me.providers ?? [], devLogin: me.devLogin,
       attribution: me.attribution, adminStyleUrl: me.adminStyleUrl,
     });
     for (const el of document.querySelectorAll('.version')) el.textContent = `Piùnaise ${me.version}`;
-    // Au retour de Google, la page est la même qu'avant : le dire évite le doute.
-    if (fromGoogle && me.user?.kind === 'google') toast(`Connecté avec Google sous le pseudo ${me.user.pseudo}.`);
+    // Au retour du fournisseur, la page est la même qu'avant : le dire évite le doute.
+    if (cameFrom && me.user?.providers.includes(cameFrom)) {
+      toast(`Connecté avec ${providerLabel(cameFrom)} sous le pseudo ${me.user.pseudo}.`);
+    }
     await route();
   } catch (err) {
     toast(err.message);

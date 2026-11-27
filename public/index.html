@@ -36,15 +36,22 @@
           <p>Tu as 30 secondes par lieu. Plus tu réponds vite, plus tu gardes de points.</p>
           <p>Sans punaise posée à la fin du temps, le lieu vaut zéro.</p>
         </div>
+        <!-- Connexion par Google, Apple... Le bloc n'apparaît que si au moins
+             un fournisseur est configuré sur le serveur. -->
+        <section class="signin" id="signin" hidden>
+          <p class="signin-lead">Connecte-toi pour retrouver tes scores sur tous tes appareils.</p>
+          <div class="providers" id="signinButtons"></div>
+        </section>
+        <p class="or" id="orGuest" hidden>ou joue sans compte</p>
         <form id="guestForm" class="stack" autocomplete="off">
           <label for="pseudoInput">Ton pseudo</label>
           <div class="row">
-            <input id="pseudoInput" name="pseudo" type="text" maxlength="20" minlength="2" required placeholder="2 à 20 caractères" autocapitalize="off" spellcheck="false">
+            <input id="pseudoInput" name="pseudo" type="text" maxlength="20" minlength="2" required placeholder="2 à 20 caractères" autocapitalize="off" spellcheck="false" aria-describedby="pseudoState">
             <button class="btn primary" type="submit">Jouer</button>
           </div>
+          <p class="pseudo-state" id="pseudoState" role="status"></p>
           <p class="note">Sans compte, ta progression reste sur ce navigateur.</p>
         </form>
-        <a class="btn outline" id="googleLink" href="/auth/google" hidden>Jouer avec mon compte Google</a>
         <form id="devForm" class="stack dev" hidden>
           <label for="devEmail">Compte simulé, pour tester en local</label>
           <div class="row">
@@ -71,6 +78,7 @@
           <button class="btn primary" id="shareBtn" type="button">Copier mon résultat</button>
           <button class="btn outline" id="heroBoard" type="button">Voir le classement</button>
           <button class="btn outline" id="replayBtn" type="button">Jouer une partie d'essai</button>
+          <button class="btn outline" id="heroSignin" type="button" hidden>Me connecter pour garder mes scores</button>
           <button class="btn ghost" id="backBtn" type="button" hidden>Revenir à la partie du jour</button>
         </div>
         <p class="note" id="countdown"></p>
@@ -166,20 +174,31 @@
     <form id="renameForm" class="stack" autocomplete="off">
       <label for="renameInput">Pseudo</label>
       <div class="row">
-        <input id="renameInput" type="text" maxlength="20" minlength="2" required autocapitalize="off" spellcheck="false">
+        <input id="renameInput" type="text" maxlength="20" minlength="2" required autocapitalize="off" spellcheck="false" aria-describedby="renameState">
         <button class="btn outline" type="submit">Changer le pseudo</button>
       </div>
+      <p class="pseudo-state" id="renameState" role="status"></p>
     </form>
+    <section class="signin" id="accountSignin" hidden>
+      <p class="signin-lead" id="accountSigninLead"></p>
+      <div class="providers" id="accountButtons"></div>
+    </section>
     <div class="stack account-links">
-      <a class="btn outline" id="linkGoogle" href="/auth/google" hidden>Rattacher ce pseudo à mon compte Google</a>
       <a class="btn outline" id="adminLink" href="/admin" hidden>Gérer les pins perso</a>
       <button class="btn ghost" id="logoutBtn" type="button">Se déconnecter</button>
-      <p class="note" id="logoutNote" hidden>Un invité qui se déconnecte perd son historique. Rattache d'abord ton pseudo à Google pour le garder.</p>
+      <p class="note" id="logoutNote" hidden>Un invité qui se déconnecte perd son historique. Connecte-toi d'abord pour le garder.</p>
     </div>
     <p class="version"></p>
   </dialog>
 
   <div class="toast" id="toast" role="status" hidden></div>
+
+  <!-- Logos des fournisseurs de connexion, recopiés dans chaque bouton. -->
+  <template id="logo-google"><svg class="provider-logo" viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.717v2.258h2.908c1.702-1.567 2.684-3.874 2.684-6.615z"/><path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332C2.438 15.983 5.482 18 9 18z"/><path fill="#FBBC05" d="M3.964 10.71c-.18-.54-.282-1.117-.282-1.71s.102-1.17.282-1.71V4.958H.957C.347 6.173 0 7.548 0 9s.348 2.827.957 4.042l3.007-2.332z"/><path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0 5.482 0 2.438 2.017.957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58z"/></svg></template>
+  <template id="logo-apple"><svg class="provider-logo" viewBox="0 0 24 24" aria-hidden="true"><path fill="#000" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg></template>
+  <template id="logo-microsoft"><svg class="provider-logo" viewBox="0 0 21 21" aria-hidden="true"><path fill="#F25022" d="M0 0h10v10H0z"/><path fill="#7FBA00" d="M11 0h10v10H11z"/><path fill="#00A4EF" d="M0 11h10v10H0z"/><path fill="#FFB900" d="M11 11h10v10H11z"/></svg></template>
+  <template id="logo-discord"><svg class="provider-logo" viewBox="0 0 24 24" aria-hidden="true"><path fill="#5865F2" d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></svg></template>
+  <template id="logo-facebook"><svg class="provider-logo" viewBox="0 0 24 24" aria-hidden="true"><path fill="#1877F2" d="M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245C19.396 23.238 24 18.179 24 12.044c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.628 3.874 10.35 9.101 11.647Z"/></svg></template>
 
   <script src="/vendor/maplibre/maplibre-gl.js"></script>
   <script type="module" src="/app.js"></script>

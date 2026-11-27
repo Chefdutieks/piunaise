@@ -18,6 +18,13 @@ const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(publicHost) || publ
 
 const list = (value) => (value || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 
+// Clé privée Apple, au format PEM. Elle se donne par un fichier, ou sur une
+// ligne dans .env avec ses retours à la ligne écrits \n.
+function applePrivateKey() {
+  if (env.APPLE_PRIVATE_KEY_FILE) return readFileSync(resolve(env.APPLE_PRIVATE_KEY_FILE), 'utf8');
+  return (env.APPLE_PRIVATE_KEY || '').replace(/\\n/g, '\n');
+}
+
 // Le numéro de version n'est écrit qu'à un endroit : package.json.
 const { version } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
 
@@ -35,9 +42,20 @@ export const config = {
   // Certificat de l'autorité qui signe la base, quand elle n'est pas publique.
   databaseCaFile: env.DATABASE_CA_FILE || '',
   timezone: env.GAME_TIMEZONE || 'Europe/Paris',
-  google: {
-    clientId: env.GOOGLE_CLIENT_ID || '',
-    clientSecret: env.GOOGLE_CLIENT_SECRET || '',
+  // Fournisseurs de connexion. Chacun s'active quand ses identifiants sont
+  // remplis, et son bouton apparaît alors sur l'accueil.
+  auth: {
+    google: { clientId: env.GOOGLE_CLIENT_ID || '', clientSecret: env.GOOGLE_CLIENT_SECRET || '' },
+    // Apple n'a pas de secret fixe : le serveur le signe avec la clé privée.
+    apple: {
+      clientId: env.APPLE_CLIENT_ID || '',
+      teamId: env.APPLE_TEAM_ID || '',
+      keyId: env.APPLE_KEY_ID || '',
+      privateKey: applePrivateKey(),
+    },
+    microsoft: { clientId: env.MICROSOFT_CLIENT_ID || '', clientSecret: env.MICROSOFT_CLIENT_SECRET || '' },
+    discord: { clientId: env.DISCORD_CLIENT_ID || '', clientSecret: env.DISCORD_CLIENT_SECRET || '' },
+    facebook: { clientId: env.FACEBOOK_CLIENT_ID || '', clientSecret: env.FACEBOOK_CLIENT_SECRET || '' },
   },
   adminEmails: new Set(list(env.ADMIN_EMAILS)),
   // Connexion simulée, pour tester le parcours "compte Google" en local.
@@ -54,7 +72,10 @@ export const config = {
   },
 };
 
-export const googleEnabled = Boolean(config.google.clientId && config.google.clientSecret);
+// Un fournisseur est actif quand tous ses champs sont remplis.
+export const enabledProviders = Object.entries(config.auth)
+  .filter(([, fields]) => Object.values(fields).every(Boolean))
+  .map(([name]) => name);
 
 if (config.devLogin && !isLocal) {
   throw new Error('DEV_LOGIN=1 est réservé à une adresse locale. Retire-le avant de publier le jeu.');

@@ -45,8 +45,27 @@ npm test
 ## Comptes
 
 - Sans compte, le joueur choisit un pseudo. Sa progression est liée à son navigateur.
-- Avec Google, la progression suit le joueur sur tous ses appareils.
-- Un invité qui se connecte ensuite avec Google garde son pseudo et son historique.
+- Avec une connexion Google, Apple, Microsoft, Discord ou Facebook, la progression suit le joueur sur tous ses appareils.
+- Un invité qui se connecte ensuite garde son pseudo et son historique.
+- Un joueur connecté peut relier un second fournisseur dans "Mon compte". L'un ou l'autre ouvre alors le même compte.
+- Deux connexions qui portent la même adresse vérifiée rejoignent le même compte. Google, Apple et Discord garantissent l'adresse. Microsoft et Facebook ne la garantissent pas : le jeu ne la retient pas.
+- Pendant la saisie d'un pseudo, le jeu dit s'il est libre ou déjà pris.
+
+Chaque fournisseur s'active quand ses identifiants sont remplis dans `.env`. Son bouton apparaît alors sur l'accueil. Sans aucun identifiant, le jeu se joue au pseudo.
+
+| Fournisseur | Variables | Où créer les identifiants | À savoir |
+|---|---|---|---|
+| Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | console.cloud.google.com | Gratuit, étapes détaillées plus bas |
+| Apple | `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY_FILE` | developer.apple.com | Demande le programme Apple Developer, payant à l'année |
+| Microsoft | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | portal.azure.com, "Inscriptions d'applications" | Choisir les comptes personnels et professionnels |
+| Discord | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | discord.com/developers | Gratuit |
+| Facebook | `FACEBOOK_CLIENT_ID`, `FACEBOOK_CLIENT_SECRET` | developers.facebook.com | L'ouverture au public demande une vérification par Meta |
+
+Chez chacun, l'adresse de retour à déclarer est `https://piunaise.app/auth/<fournisseur>/callback`, par exemple `https://piunaise.app/auth/discord/callback`.
+
+Pour Apple, l'identifiant client est un "Services ID", et la clé privée est le fichier `.p8` téléchargé une seule fois. Range-le dans le dossier `data` du serveur et donne son chemin dans `APPLE_PRIVATE_KEY_FILE`, par exemple `/app/data/apple.p8` dans le conteneur.
+
+Seul le parcours Google a un mode d'essai local, la connexion simulée. Les quatre autres sont testés contre de faux fournisseurs écrits d'après leur documentation : la première connexion réelle de chacun est à vérifier.
 
 ### Activer la connexion Google
 
@@ -62,7 +81,7 @@ Pour essayer Google sur ton poste, ajoute au même client l'URI `http://localhos
 
 ## Pins perso
 
-La page `/admin` est ouverte aux adresses Google listées dans `ADMIN_EMAILS`. Tu cliques sur la carte, tu donnes un titre, un indice facultatif, un type de lieu et une précision :
+La page `/admin` est ouverte aux comptes dont une adresse vérifiée figure dans `ADMIN_EMAILS`. Tu cliques sur la carte, tu donnes un titre, un indice facultatif, un type de lieu et une précision :
 
 | Précision | Score plein | Il reste 37 points à |
 |---|---|---|
@@ -105,7 +124,8 @@ Le constructeur accepte six options pour ne refaire qu'une partie du travail :
 | `src/store.js` | Accès à la base : SQLite ou Postgres, même interface |
 | `src/db.js` | Schéma, types de lieux, chargement du catalogue |
 | `src/game.js` | Tirage quotidien, score, progression |
-| `src/auth.js` | Sessions, pseudos, connexion Google |
+| `src/auth.js` | Sessions, pseudos, comptes et identités reliées |
+| `src/providers.js` | Parcours de connexion de chaque fournisseur |
 | `src/leaderboard.js` | Classements jour, 7 jours, général |
 | `src/admin.js` | Pins perso |
 | `src/tiles.js` | Cache des tuiles de carte |

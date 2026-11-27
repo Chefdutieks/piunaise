@@ -136,6 +136,16 @@ const SCHEMA = `
     created_at TEXT NOT NULL,
     last_seen_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS identities (
+    provider TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    email TEXT,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (provider, subject),
+    UNIQUE (user_id, provider)
+  );
+  CREATE INDEX IF NOT EXISTS identities_by_email ON identities (email);
   CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -232,11 +242,21 @@ for (const [table, column, type] of ADDED_COLUMNS) {
   if (!(await db.hasColumn(table, column))) await db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
 }
 
+// Table identities : une ligne par fournisseur de connexion relié à un joueur
+// (Google, Apple...), avec son adresse quand le fournisseur la garantit. Elle
+// remplace users.google_sub, qui ne connaissait que Google. Les comptes créés
+// avant elle y sont recopiés au démarrage, une seule fois chacun.
+await db.exec(`
+  INSERT INTO identities (provider, subject, user_id, email, created_at)
+  SELECT 'google', u.google_sub, u.id, u.email, u.created_at FROM users u
+  WHERE u.google_sub IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM identities i WHERE i.provider = 'google' AND i.subject = u.google_sub)`);
+
 if (db.engine === 'postgres') {
   // Supabase publie toute table du schéma public par son API. La sécurité
   // par ligne, sans aucune règle, ferme cet accès : seul ce serveur,
   // connecté en propriétaire, lit et écrit.
-  for (const table of ['meta', 'users', 'sessions', 'pins', 'dailies', 'daily_pins', 'progress', 'guesses', 'results']) {
+  for (const table of ['meta', 'users', 'identities', 'sessions', 'pins', 'dailies', 'daily_pins', 'progress', 'guesses', 'results']) {
     await db.exec(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`);
   }
 }

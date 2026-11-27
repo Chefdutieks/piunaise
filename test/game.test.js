@@ -392,7 +392,7 @@ test('Google : un invité garde sa fiche et son historique en se connectant', as
   const guest = await auth.createGuest('Futur compte');
   await playAll(guest.id, 5);
   const session = { id: guest.id, kind: 'guest' };
-  const id = await auth.loginWithGoogle({ sub: 'sub-1', email: 'un@exemple.test', name: 'Un' }, session);
+  const id = await auth.loginWithProvider({ provider: 'google', sub: 'sub-1', email: 'un@exemple.test', name: 'Un' }, session);
   assert.equal(id, guest.id);
   const row = await db.prepare('SELECT kind, pseudo, email FROM users WHERE id = ?').get(id);
   assert.deepEqual({ ...row }, { kind: 'google', pseudo: 'Futur compte', email: 'un@exemple.test' });
@@ -400,10 +400,10 @@ test('Google : un invité garde sa fiche et son historique en se connectant', as
 });
 
 test('Google : un invité qui rejoint un compte existant lui cède ses parties manquantes', async () => {
-  const owner = await auth.loginWithGoogle({ sub: 'sub-2', email: 'deux@exemple.test', name: 'Deux' }, null);
+  const owner = await auth.loginWithProvider({ provider: 'google', sub: 'sub-2', email: 'deux@exemple.test', name: 'Deux' }, null);
   const guest = await auth.createGuest('De passage');
   await playAll(guest.id, 2);
-  const merged = await auth.loginWithGoogle({ sub: 'sub-2', email: 'deux@exemple.test', name: 'Deux' }, { id: guest.id, kind: 'guest' });
+  const merged = await auth.loginWithProvider({ provider: 'google', sub: 'sub-2', email: 'deux@exemple.test', name: 'Deux' }, { id: guest.id, kind: 'guest' });
   assert.equal(merged, owner);
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM users WHERE id = ?').get(guest.id)).n, 0);
   assert.equal((await game.getState(owner, today)).finished, true);

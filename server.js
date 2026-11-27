@@ -1,5 +1,6 @@
 // Piùnaise : serveur HTTP sans dépendance. Sert l'interface, l'API du jeu,
-// la connexion Google et les tuiles de carte mises en cache.
+// la connexion par Google, Apple et les autres fournisseurs, et les tuiles de
+// carte mises en cache.
 
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -8,10 +9,11 @@ import { extname, join, normalize, sep } from 'node:path';
 import { adminOverview, createPin, removePin, updatePin } from './src/admin.js';
 import {
   AuthError, createGuest, createSession, currentUser, destroySession, devProfile, forgetSession,
-  googleAuthUrl, googleProfileFromCallback, isAdmin, loginWithGoogle, publicUser, purgeExpiredSessions, renameUser,
+  isAdmin, loginWithProvider, pseudoAvailability, publicUser, purgeExpiredSessions, renameUser,
 } from './src/auth.js';
 import { scheduleBackups } from './src/backup.js';
-import { config, googleEnabled, ROOT } from './src/config.js';
+import { config, enabledProviders, ROOT } from './src/config.js';
+import { authUrl, profileFromCallback, providerLabel, providerList } from './src/providers.js';
 import { db, seedCatalog } from './src/db.js';
 import { ensureDaily, GameError, getState, ownsPractice, purgeOldPractice, startPractice, submitGuess, todayStr } from './src/game.js';
 import { invalidateLeaderboard, leaderboard } from './src/leaderboard.js';
@@ -70,13 +72,12 @@ function sendJson(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-function redirect(res, location) {
-  res.writeHead(302, { Location: location, 'Cache-Control': 'no-store' });
+function redirect(res, location, status = 302) {
+  res.writeHead(status, { Location: location, 'Cache-Control': 'no-store' });
   res.end();
 }
 
-async function readJson(req) {
-  if (!(req.headers['content-type'] || '').includes('application/json')) throw new HttpError(415, 'JSON attendu.');
+async function readBody(req) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
@@ -84,8 +85,14 @@ async function readJson(req) {
     if (size > MAX_BODY_BYTES) throw new HttpError(413, 'Requête trop lourde.');
     chunks.push(chunk);
   }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function readJson(req) {
+  if (!(req.headers['content-type'] || '').includes('application/json')) throw new HttpError(415, 'JSON attendu.');
+  const text = await readBody(req);
   try {
-    const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    const body = JSON.parse(text || '{}');
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('objet attendu');
     return body;
   } catch {
@@ -170,10 +177,18 @@ async function serveStatic(req, res, pathname) {
 // Ouvre une session pour l'identité donnée. Un invité déjà en jeu garde
 // son historique, d'où le classement à recalculer.
 async function signIn(ctx, profile) {
-  const userId = await loginWithGoogle(profile, ctx.user);
+  const userId = await loginWithProvider(profile, ctx.user);
   await forgetSession(ctx.req);
   await createSession(ctx.res, userId);
   invalidateLeaderboard();
+}
+
+// Une connexion ratée ramène à l'accueil avec un message, jamais à une page
+// d'erreur brute.
+function loginFailed(res, name, err) {
+  if (!(err instanceof AuthError)) console.error(`connexion ${name} :`, err);
+  const message = err instanceof AuthError ? err.message : `La connexion ${providerLabel(name)} a échoué.`;
+  redirect(res, `/?erreur=${encodeURIComponent(message)}`);
 }
 
 const routes = [
@@ -183,7 +198,7 @@ const routes = [
   ['GET', /^\/api\/me$/, (ctx) => sendJson(ctx.res, 200, {
     user: publicUser(ctx.user),
     version: config.version,
-    googleEnabled,
+    providers: providerList(),
     devLogin: config.devLogin,
     today: todayStr(),
     attribution: config.tiles.attribution,
@@ -212,17 +227,48 @@ const routes = [
     sendJson(ctx.res, 200, { ok: true });
   }],
 
-  ['GET', /^\/auth\/google$/, (ctx) => redirect(ctx.res, googleAuthUrl(ctx.res))],
+  // Dit pendant la saisie si un pseudo est libre. Les pseudos sont publics
+  // dans le classement : cette réponse n'apprend rien de plus.
+  ['GET', /^\/api\/pseudo-libre$/, async (ctx) => {
+    rateLimit(`pseudo:${clientIp(ctx.req)}`, 240, 60e3);
+    sendJson(ctx.res, 200, await pseudoAvailability(ctx.url.searchParams.get('pseudo'), ctx.user?.id ?? null));
+  }],
 
-  ['GET', /^\/auth\/google\/callback$/, async (ctx) => {
+  // Connexion par un fournisseur, étape 1 : départ vers Google, Apple...
+  ['GET', /^\/auth\/([a-z]+)$/, (ctx, name) => {
     try {
-      await signIn(ctx, await googleProfileFromCallback(ctx.req, ctx.res, ctx.url.searchParams));
-      redirect(ctx.res, '/?connexion=google');
+      redirect(ctx.res, authUrl(name, ctx.res));
     } catch (err) {
-      if (!(err instanceof AuthError)) console.error('connexion Google :', err);
-      const message = err instanceof AuthError ? err.message : 'La connexion Google a échoué.';
-      redirect(ctx.res, `/?erreur=${encodeURIComponent(message)}`);
+      loginFailed(ctx.res, name, err);
     }
+  }],
+
+  // Étape 2 : retour du fournisseur avec un code à échanger.
+  ['GET', /^\/auth\/([a-z]+)\/callback$/, async (ctx, name) => {
+    try {
+      await signIn(ctx, await profileFromCallback(name, ctx.req, ctx.res, ctx.url.searchParams));
+      redirect(ctx.res, `/?connexion=${name}`);
+    } catch (err) {
+      loginFailed(ctx.res, name, err);
+    }
+  }],
+
+  // Apple renvoie le joueur par un formulaire POST parti de son propre site.
+  // Le navigateur n'y joint aucun cookie du jeu, donc ni le jeton d'état ni
+  // la session. Le serveur rejoue la même demande en GET : cette fois les
+  // cookies suivent, et l'étape 2 habituelle fait toutes les vérifications.
+  ['POST', /^\/auth\/apple\/callback$/, async (ctx) => {
+    const form = new URLSearchParams(await readBody(ctx.req));
+    const query = new URLSearchParams();
+    for (const key of ['code', 'state', 'error']) if (form.get(key)) query.set(key, form.get(key));
+    try {
+      // Prénom donné par Apple à la première connexion seulement.
+      const firstName = JSON.parse(form.get('user') || '{}')?.name?.firstName;
+      if (typeof firstName === 'string') query.set('name', firstName.slice(0, 40));
+    } catch {
+      // Champ absent ou illisible : le compte recevra un pseudo par défaut.
+    }
+    redirect(ctx.res, `/auth/apple/callback?${query}`, 303);
   }],
 
   // Connexion simulée, refusée (404) sans DEV_LOGIN=1.
@@ -305,7 +351,11 @@ async function handle(req, res) {
 
   const url = new URL(req.url, 'http://local');
   const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
-  if (mutating && !sameOrigin(req)) throw new HttpError(403, 'Origine refusée.');
+  // Seule exception : le retour d'Apple, un POST parti de son site. Il ne
+  // modifie rien et ne fait que renvoyer vers l'étape 2, protégée par le
+  // jeton d'état.
+  const appleReturn = req.method === 'POST' && url.pathname === '/auth/apple/callback';
+  if (mutating && !appleReturn && !sameOrigin(req)) throw new HttpError(403, 'Origine refusée.');
 
   for (const [method, pattern, handler] of routes) {
     const match = pattern.exec(url.pathname);
@@ -355,7 +405,7 @@ initTileCache()
 
 server.listen(config.port, config.host, () => {
   console.log(`Piùnaise ${config.version} écoute sur http://${config.host}:${config.port} (adresse publique ${config.publicUrl})`);
-  console.log(`daily n°${daily.number} du ${daily.date} | Google ${googleEnabled ? 'actif' : 'non configuré'} | admins ${config.adminEmails.size}`);
+  console.log(`daily n°${daily.number} du ${daily.date} | connexion ${enabledProviders.length ? enabledProviders.join(', ') : 'au pseudo seulement'} | admins ${config.adminEmails.size}`);
   if (config.devLogin) console.log('ATTENTION : DEV_LOGIN=1, connexion simulée ouverte. À ne jamais activer en ligne.');
 });
 

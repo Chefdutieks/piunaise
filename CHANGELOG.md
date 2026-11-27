@@ -8,18 +8,22 @@ Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mine
 
 ### Ajouté
 
-- Connexion avec un compte Google. Le bouton apparaît sur l'accueil et dans "Mon compte" dès que `GOOGLE_CLIENT_ID` et `GOOGLE_CLIENT_SECRET` sont remplis dans `.env`. Un invité qui se connecte garde son pseudo et son historique.
+- Connexion avec Google, Apple, Microsoft, Discord ou Facebook. Chaque bouton, avec le logo du fournisseur, apparaît sur l'accueil et dans "Mon compte" dès que ses identifiants sont remplis dans `.env`. Un invité qui se connecte garde son pseudo et son historique.
+- Phrase "Connecte-toi pour retrouver tes scores sur tous tes appareils" au-dessus des boutons, et bouton "Me connecter pour garder mes scores" à la fin d'une partie jouée en invité.
+- Un joueur connecté peut relier un second fournisseur à son compte. Deux connexions à la même adresse vérifiée rejoignent le même compte.
+- Pendant la saisie d'un pseudo, le jeu dit s'il est libre ou déjà pris.
 - Slogan de l'accueil : "Dix lieux, un essai et une dignité à défendre".
-- Message de confirmation au retour de Google, avec le pseudo du compte.
+- Message de confirmation au retour du fournisseur, avec le pseudo du compte.
 - Numéro de version affiché sur l'accueil et dans "Mon compte", renvoyé par `/healthz` et écrit au démarrage dans le journal du serveur.
-- Tests du parcours Google contre un faux Google : adresse de retour, jeton anti-CSRF, jetons refusés.
+- Tests de chaque parcours de connexion contre un faux fournisseur : adresse de retour, jeton anti-CSRF, jetons refusés, secret signé d'Apple.
+- Table `identities` : une ligne par fournisseur relié à un joueur. Les comptes Google existants y sont recopiés au démarrage.
 
 ### Modifié
 
 - Le type de lieu ("Montagne ou volcan", "Île") prend la place du compteur, juste au-dessus du nom. Des joueurs ne savaient pas ce qu'était "K2, Pakistan". Le compteur "Lieu 1 sur 7" passe à droite.
 - Le zoom de la carte est plus rapide sur ordinateur. Un cran de molette vaut environ 0,55 niveau de zoom au lieu de 0,15. Le défilement à deux doigts va deux fois plus vite, et le pincement sur un pavé tactile quatre fois plus vite.
 - Le texte des règles sur l'accueil est découpé en quatre paragraphes, avec la première phrase en accroche.
-- Un compte Google est refusé si Google ne confirme pas que son adresse est vérifiée. Avant, seul un refus explicite bloquait la connexion.
+- Une adresse que le fournisseur ne garantit pas n'est plus retenue. Elle ne peut donc ni ouvrir la page admin ni rattacher une connexion à un compte existant. La page admin s'ouvre à tout compte dont une adresse vérifiée figure dans `ADMIN_EMAILS`.
 - Le README décrit la mise à jour du NUC par numéro de version.
 
 ## [0.1.0] - 2026-11-27
