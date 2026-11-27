@@ -192,7 +192,9 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .welcome-hero .wordmark { font-size: clamp(64px, 19vw, 150px); }
 .welcome h1 { max-width: 16ch; margin-top: 18px; font-size: clamp(26px, 5.6vw, 40px); font-weight: 700; font-stretch: 75%; line-height: 1.05; }
 .welcome-body { max-width: 540px; padding: 26px 20px 40px; display: flex; flex-direction: column; gap: 22px; }
-.lead { font-size: 18px; }
+/* Les règles : une phrase d'accroche, puis un paragraphe par idée. */
+.rules { display: flex; flex-direction: column; gap: 12px; font-size: 16px; line-height: 1.45; }
+.lead { font-size: 20px; font-weight: 700; line-height: 1.25; }
 .welcome .btn.outline { align-self: flex-start; }
 .dev { padding-top: 18px; border-top: 1.5px dashed var(--filet); }
 

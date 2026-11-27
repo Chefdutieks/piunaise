@@ -17,6 +17,7 @@ Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mine
 
 - Le type de lieu ("Montagne ou volcan", "Île") prend la place du compteur, juste au-dessus du nom. Des joueurs ne savaient pas ce qu'était "K2, Pakistan". Le compteur "Lieu 1 sur 7" passe à droite.
 - Le zoom de la carte est plus rapide sur ordinateur. Un cran de molette vaut environ 0,55 niveau de zoom au lieu de 0,15. Le défilement à deux doigts va deux fois plus vite, et le pincement sur un pavé tactile quatre fois plus vite.
+- Le texte des règles sur l'accueil est découpé en quatre paragraphes, avec la première phrase en accroche.
 - Un compte Google est refusé si Google ne confirme pas que son adresse est vérifiée. Avant, seul un refus explicite bloquait la connexion.
 - Le README décrit la mise à jour du NUC par numéro de version.
 
