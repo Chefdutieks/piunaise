@@ -172,7 +172,10 @@ test('étape 1 : chaque fournisseur reçoit sa propre adresse de retour et un é
 test('étape 2 : un état absent, différent ou pris chez un autre fournisseur est refusé avant tout appel', async () => {
   const { state, req } = startLogin('google');
   const calls = fakeWeb(googleReplies());
-  await assert.rejects(callback('google', req, { state: `${state.slice(0, -1)}x`, code: 'c' }), /expirée/);
+  // Dernier caractère changé pour un autre, à coup sûr différent : l'état est
+  // tiré au hasard et peut déjà finir par "x".
+  const altered = `${state.slice(0, -1)}${state.endsWith('x') ? 'y' : 'x'}`;
+  await assert.rejects(callback('google', req, { state: altered, code: 'c' }), /expirée/);
   await assert.rejects(callback('google', reqWith(), { state, code: 'c' }), /expirée/);
   await assert.rejects(callback('google', req, { code: 'c' }), /expirée/);
   // L'état d'une connexion Google ne vaut pas pour un retour Discord.

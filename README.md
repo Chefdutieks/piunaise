@@ -126,6 +126,7 @@ Le constructeur accepte six options pour ne refaire qu'une partie du travail :
 | `src/game.js` | Tirage quotidien, score, progression |
 | `src/auth.js` | Sessions, pseudos, comptes et identités reliées |
 | `src/providers.js` | Parcours de connexion de chaque fournisseur |
+| `src/assets.js` | Empreinte de contenu dans l'adresse des fichiers de la page |
 | `src/leaderboard.js` | Classements jour, 7 jours, général |
 | `src/admin.js` | Pins perso |
 | `src/tiles.js` | Cache des tuiles de carte |

@@ -2,11 +2,13 @@
 // la connexion par Google, Apple et les autres fournisseurs, et les tuiles de
 // carte mises en cache.
 
+import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
 import { adminOverview, createPin, removePin, updatePin } from './src/admin.js';
+import { stampAssets } from './src/assets.js';
 import {
   AuthError, createGuest, createSession, currentUser, destroySession, devProfile, forgetSession,
   isAdmin, loginWithProvider, pseudoAvailability, publicUser, purgeExpiredSessions, renameUser,
@@ -140,10 +142,10 @@ function requireAdmin(ctx) {
 
 // ---- Fichiers statiques --------------------------------------------------
 
-async function serveStatic(req, res, pathname) {
-  const wanted = pathname === '/' || pathname === '/admin' ? '/index.html' : pathname;
-  const root = STATIC_ROOTS.find((r) => wanted.startsWith(r.prefix));
-  const file = normalize(join(root.dir, decodeURIComponent(wanted.slice(root.prefix.length))));
+// Trouve le fichier servi à une adresse, sans jamais sortir de son dossier.
+async function resolveStatic(pathname) {
+  const root = STATIC_ROOTS.find((r) => pathname.startsWith(r.prefix));
+  const file = normalize(join(root.dir, decodeURIComponent(pathname.slice(root.prefix.length))));
   if (file !== root.dir && !file.startsWith(root.dir + sep)) throw new HttpError(404, 'Introuvable.');
   let info;
   try {
@@ -152,13 +154,48 @@ async function serveStatic(req, res, pathname) {
     throw new HttpError(404, 'Introuvable.');
   }
   if (!info.isFile()) throw new HttpError(404, 'Introuvable.');
+  return { root, file, info };
+}
+
+// Empreinte du contenu d'un fichier de la page, calculée une fois par
+// version du fichier. Elle entre dans son adresse : voir src/assets.js.
+const stamps = new Map();
+async function assetStamp(pathname) {
+  let found;
+  try {
+    found = await resolveStatic(pathname);
+  } catch {
+    return null;
+  }
+  const key = `${found.file}:${found.info.size}:${found.info.mtimeMs}`;
+  if (!stamps.has(key)) stamps.set(key, createHash('sha256').update(await readFile(found.file)).digest('hex').slice(0, 10));
+  return stamps.get(key);
+}
+
+async function serveStatic(req, res, pathname) {
+  const wanted = pathname === '/' || pathname === '/admin' ? '/index.html' : pathname;
+  const { root, file, info } = await resolveStatic(wanted);
+  const type = MIME[extname(file)] || 'application/octet-stream';
+
+  // Une page HTML part avec l'empreinte de chacun de ses fichiers dans leur
+  // adresse. Elle n'est jamais gardée en cache, donc elle pointe toujours
+  // sur la bonne version de app.js et de style.css.
+  if (extname(file) === '.html') {
+    const body = Buffer.from(await stampAssets(await readFile(file, 'utf8'), assetStamp));
+    const etag = `W/"${createHash('sha256').update(body).digest('hex').slice(0, 16)}"`;
+    const headers = { 'Content-Type': type, 'Cache-Control': 'no-cache', ETag: etag };
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, headers);
+      res.end();
+      return;
+    }
+    res.writeHead(200, { ...headers, 'Content-Length': body.length });
+    res.end(req.method === 'HEAD' ? undefined : body);
+    return;
+  }
 
   const etag = `W/"${info.size}-${Math.round(info.mtimeMs)}"`;
-  const headers = {
-    'Content-Type': MIME[extname(file)] || 'application/octet-stream',
-    'Cache-Control': root.cache,
-    ETag: etag,
-  };
+  const headers = { 'Content-Type': type, 'Cache-Control': root.cache, ETag: etag };
   if (req.headers['if-none-match'] === etag) {
     res.writeHead(304, headers);
     res.end();

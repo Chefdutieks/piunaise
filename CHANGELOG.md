@@ -4,6 +4,12 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
+## [0.2.1] - 2026-11-27
+
+### Corrigé
+
+- Après une mise à jour, un joueur déjà venu gardait l'ancienne interface pendant 4 heures. Cloudflare remplaçait l'en-tête "no-cache" de `app.js` et de `style.css` par cette durée. La nouvelle page arrivait donc avec l'ancien script, et "Mon compte" ne s'ouvrait plus. Chaque fichier de la page porte maintenant l'empreinte de son contenu dans son adresse : un fichier modifié change d'adresse, et aucun cache ne peut servir l'ancien à sa place.
+
 ## [0.2.0] - 2026-11-27
 
 ### Ajouté
