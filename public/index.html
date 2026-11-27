@@ -121,6 +121,7 @@
     <section class="admin" id="admin" hidden>
       <div class="admin-map"><div id="adminMap" class="map"></div></div>
       <div class="admin-side">
+        <button class="btn outline" id="openTrack" type="button">Voir le suivi des joueurs</button>
         <p class="note" id="adminCounts"></p>
         <form id="pinForm" class="stack">
           <h2 id="pinFormTitle">Nouveau pin perso</h2>
@@ -163,6 +164,34 @@
       <button class="tab" type="button" role="tab" data-scope="all">Depuis le début</button>
     </div>
     <div class="board" id="board"></div>
+  </dialog>
+
+  <!-- Suivi, réservé à l'admin : chiffres par jour, lieux du jour, journal. -->
+  <dialog class="sheet wide" id="trackDialog">
+    <div class="sheet-head">
+      <h2>Suivi</h2>
+      <button class="icon-btn" type="button" data-close aria-label="Fermer">×</button>
+    </div>
+    <div class="tabs" role="tablist">
+      <button class="tab" type="button" role="tab" data-track="days">14 jours</button>
+      <button class="tab" type="button" role="tab" data-track="places">Lieux du jour</button>
+      <button class="tab" type="button" role="tab" data-track="events">Journal</button>
+      <button class="tab" type="button" role="tab" data-track="players">Joueurs</button>
+    </div>
+    <!-- Fusion de deux fiches d'un même joueur, par exemple son invité et le
+         compte créé par sa connexion depuis un autre navigateur. -->
+    <form class="track-filter" id="mergeForm" hidden>
+      <select id="mergeFrom" aria-label="Fiche à supprimer" required></select>
+      <select id="mergeInto" aria-label="Fiche à garder" required></select>
+      <button class="btn primary" type="submit">Fusionner ces deux fiches</button>
+    </form>
+    <p class="note" id="mergeNote" hidden>La première fiche est versée dans la seconde, puis supprimée. La seconde garde son pseudo.</p>
+    <form class="track-filter" id="trackFilter" hidden>
+      <select id="trackType" aria-label="Type d'événement"><option value="">Tous les événements</option></select>
+      <input id="trackPseudo" type="text" maxlength="20" placeholder="Pseudo" aria-label="Pseudo" autocapitalize="off" spellcheck="false">
+      <button class="btn outline" type="submit">Filtrer</button>
+    </form>
+    <div class="board" id="trackBody"></div>
   </dialog>
 
   <dialog class="sheet" id="accountDialog">

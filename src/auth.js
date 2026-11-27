@@ -105,6 +105,9 @@ export async function currentUser(req) {
 
 export const purgeExpiredSessions = async () => purgeSessionsStmt.run(now());
 
+const pseudoByIdStmt = db.prepare('SELECT pseudo FROM users WHERE id = ?');
+export const pseudoOf = async (userId) => (await pseudoByIdStmt.get(userId))?.pseudo ?? null;
+
 // Admin : un compte dont une adresse vérifiée figure dans ADMIN_EMAILS.
 export const isAdmin = (user) => Boolean(
   user && user.kind !== 'guest' && (user.emails ?? []).some((email) => config.adminEmails.has(email.toLowerCase())),
@@ -191,7 +194,7 @@ const promoteGuestStmt = db.prepare(`UPDATE users SET kind = '${ACCOUNT}' WHERE 
 const legacyGoogleStmt = db.prepare('UPDATE users SET google_sub = ?, email = ? WHERE id = ?');
 const deleteUserStmt = db.prepare('DELETE FROM users WHERE id = ?');
 const guestDatesStmt = db.prepare(`
-  SELECT DISTINCT date FROM guesses WHERE user_id = ?
+  SELECT DISTINCT date FROM guesses WHERE user_id = ? AND LENGTH(date) = 10
   AND date NOT IN (SELECT date FROM guesses WHERE user_id = ?)`);
 const moveStmts = ['guesses', 'results', 'progress'].map((table) => db.prepare(`UPDATE ${table} SET user_id = ? WHERE user_id = ? AND date = ?`));
 const clearProgressStmt = db.prepare('DELETE FROM progress WHERE user_id = ? AND date = ?');
@@ -258,6 +261,98 @@ export async function loginWithProvider(profile, sessionUser) {
     const { id } = await insertUserStmt.get(ACCOUNT, null, null, pseudo, key, stamp, stamp);
     await attachIdentity(profile, id);
     return id;
+  });
+}
+
+// ---- Fusion de deux fiches, par l'admin ----------------------------------
+
+// Un joueur qui se connecte depuis un autre navigateur que celui où il a joué
+// se retrouve avec deux fiches : son invité, et un compte neuf. Seul l'admin
+// peut les réunir, car un invité n'a aucune preuve d'identité hors de son
+// cookie : un bouton "c'est moi" laissé au joueur permettrait de s'attribuer
+// le score d'un autre.
+
+const playerStmt = db.prepare('SELECT id, kind, pseudo FROM users WHERE id = ?');
+const playersStmt = db.prepare(`
+  SELECT u.id, u.pseudo, u.kind, u.created_at, u.last_seen_at,
+    (SELECT COUNT(*) FROM results r WHERE r.user_id = u.id) AS finished,
+    (SELECT MAX(r.score) FROM results r WHERE r.user_id = u.id) AS best
+  FROM users u ORDER BY u.id`);
+const allIdentitiesStmt = db.prepare('SELECT user_id, provider FROM identities ORDER BY created_at');
+const identitiesOfStmt = db.prepare('SELECT provider, subject, email FROM identities WHERE user_id = ?');
+const playedDatesStmt = db.prepare('SELECT DISTINCT date FROM guesses WHERE user_id = ? AND LENGTH(date) = 10 ORDER BY date');
+const moveIdentitiesStmt = db.prepare('UPDATE identities SET user_id = ? WHERE user_id = ?');
+const moveSessionsStmt = db.prepare('UPDATE sessions SET user_id = ? WHERE user_id = ?');
+const movePinsStmt = db.prepare('UPDATE pins SET created_by = ? WHERE created_by = ?');
+const moveEventsStmt = db.prepare('UPDATE events SET user_id = ? WHERE user_id = ?');
+const clearLegacyGoogleStmt = db.prepare('UPDATE users SET google_sub = NULL WHERE id = ?');
+const becomeAccountStmt = db.prepare(`UPDATE users SET kind = '${ACCOUNT}' WHERE id = ?`);
+
+// Tous les joueurs, pour la page admin.
+export async function listPlayers() {
+  const providers = new Map();
+  for (const { user_id: id, provider } of await allIdentitiesStmt.all()) providers.set(id, [...(providers.get(id) ?? []), provider]);
+  return (await playersStmt.all()).map((row) => ({
+    id: row.id,
+    pseudo: row.pseudo,
+    kind: row.kind === 'guest' ? 'guest' : 'member',
+    providers: providers.get(row.id) ?? [],
+    createdAt: row.created_at,
+    lastSeenAt: row.last_seen_at,
+    finished: Number(row.finished),
+    best: row.best == null ? null : Number(row.best),
+  }));
+}
+
+// Ce qu'une fusion ferait, sans rien écrire. La fiche fromId disparaît, la
+// fiche intoId garde son pseudo.
+// - kept : parties reprises, celles des jours que intoId n'a pas joués.
+// - lost : parties perdues, les deux fiches ayant joué le même jour.
+// - conflict : fournisseur que les deux fiches ont chacune relié. La fusion
+//   est alors refusée : un compte ne porte qu'une connexion par fournisseur.
+export async function mergePreview(fromId, intoId) {
+  const from = await playerStmt.get(fromId);
+  const into = await playerStmt.get(intoId);
+  if (!from || !into) throw new AuthError('Joueur introuvable.', 404);
+  if (from.id === into.id) throw new AuthError('Choisis deux fiches différentes.');
+  const mine = (await playedDatesStmt.all(fromId)).map((row) => row.date);
+  const theirs = new Set((await playedDatesStmt.all(intoId)).map((row) => row.date));
+  const fromProviders = (await identitiesOfStmt.all(fromId)).map((row) => row.provider);
+  const intoProviders = new Set((await identitiesOfStmt.all(intoId)).map((row) => row.provider));
+  return {
+    from: { id: from.id, pseudo: from.pseudo },
+    into: { id: into.id, pseudo: into.pseudo },
+    kept: mine.filter((date) => !theirs.has(date)),
+    lost: mine.filter((date) => theirs.has(date)),
+    providers: fromProviders.filter((provider) => !intoProviders.has(provider)),
+    conflict: fromProviders.find((provider) => intoProviders.has(provider)) ?? null,
+  };
+}
+
+// Réunit deux fiches : fromId est versée dans intoId, puis supprimée.
+// Connexions, sessions, pins perso et parties des jours libres suivent.
+export async function mergePlayers(fromId, intoId) {
+  return tx(async () => {
+    const plan = await mergePreview(fromId, intoId);
+    if (plan.conflict) throw new AuthError(`Les deux fiches ont chacune une connexion ${plan.conflict}. Fusion impossible.`, 409);
+
+    for (const date of plan.kept) {
+      await clearProgressStmt.run(intoId, date);
+      for (const stmt of moveStmts) await stmt.run(intoId, fromId, date);
+    }
+    const google = (await identitiesOfStmt.all(fromId)).find((identity) => identity.provider === 'google');
+    if (google) {
+      // google_sub est unique : il quitte la fiche qui disparaît avant d'arriver sur l'autre.
+      await clearLegacyGoogleStmt.run(fromId);
+      await legacyGoogleStmt.run(google.subject, google.email, intoId);
+    }
+    await moveIdentitiesStmt.run(intoId, fromId);
+    if (plan.providers.length > 0) await becomeAccountStmt.run(intoId);
+    await moveSessionsStmt.run(intoId, fromId);
+    await movePinsStmt.run(intoId, fromId);
+    await moveEventsStmt.run(intoId, fromId);
+    await deleteUserStmt.run(fromId);
+    return plan;
   });
 }
 

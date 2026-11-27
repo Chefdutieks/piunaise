@@ -678,8 +678,13 @@ async function backToDaily() {
   await loadDaily().catch((err) => toast(err.message));
 }
 
+// Signale au serveur un événement que seul le navigateur connaît. Un échec
+// d'envoi n'a aucune importance pour le joueur : il est ignoré.
+const report = (type, data = {}) => api('/api/event', { method: 'POST', body: { type, ...data } }).catch(() => {});
+
 async function copyResult() {
   const { daily } = app;
+  report('partage');
   const text = [
     `Piùnaise n°${daily.number}, ${daily.score}/${daily.maxScore}`,
     // Les 10 lieux, puis les 3 bonus après un espace.
@@ -723,7 +728,7 @@ const BOARD_EMPTY = {
 
 async function loadBoard(scope) {
   app.boardScope = scope;
-  for (const tab of document.querySelectorAll('.tab')) tab.setAttribute('aria-selected', String(tab.dataset.scope === scope));
+  for (const tab of document.querySelectorAll('.tab[data-scope]')) tab.setAttribute('aria-selected', String(tab.dataset.scope === scope));
   const host = $('board');
   let board;
   try {
@@ -1000,6 +1005,151 @@ async function onPinSave(event) {
   }
 }
 
+// ---- Admin : suivi --------------------------------------------------------
+
+// Nom lisible de chaque type d'événement, dans l'ordre du parcours d'un joueur.
+const EVENT_LABELS = {
+  visite: 'Visite',
+  inscription: 'Inscription',
+  connexion_depart: 'Départ vers un fournisseur',
+  connexion: 'Connexion',
+  connexion_echec: 'Connexion échouée',
+  deconnexion: 'Déconnexion',
+  pseudo_change: 'Changement de pseudo',
+  partie_debut: 'Début de partie',
+  lieu_affiche: 'Lieu affiché',
+  reponse: 'Réponse',
+  partie_fin: 'Fin de partie',
+  classement: 'Classement ouvert',
+  partage: 'Résultat copié',
+  fusion: 'Fusion de deux fiches',
+  erreur_page: 'Erreur de la page',
+  erreur_serveur: 'Erreur du serveur',
+};
+
+const eventTime = new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const dash = (value, suffix = '') => (value == null ? '-' : `${number.format(value)}${suffix}`);
+
+// Tableau simple. columns : [titre, aligné à gauche ?]. rows : cellules en texte.
+function trackTable(columns, rows, emptyText) {
+  if (rows.length === 0) return h('p', { class: 'empty', text: emptyText });
+  return h('table', {},
+    h('thead', {}, h('tr', {}, ...columns.map(([title, left]) => h('th', { class: left ? 'left' : '', text: title })))),
+    h('tbody', {}, ...rows.map((cells) => h('tr', {}, ...cells.map((cell, i) => h('td', { class: columns[i][1] ? 'left' : '', text: cell }))))));
+}
+
+function renderTrackDays({ days }) {
+  return trackTable(
+    [['Jour', true], ['Visiteurs'], ['Visites'], ['Nouveaux joueurs'], ['Parties commencées'], ['Parties finies'], ['Score moyen'], ['Temps moyen']],
+    days.map((d) => [fmtDate(d.date), dash(d.visitors), dash(d.visits), dash(d.newPlayers), dash(d.started), dash(d.finished), dash(d.avgScore), d.avgSeconds == null ? '-' : fmtDuration(d.avgSeconds)]),
+    'Aucune donnée.',
+  );
+}
+
+function renderTrackPlaces({ places }) {
+  const categories = app.admin.data?.categories ?? [];
+  const labelOf = (key) => categories.find((c) => c.key === key)?.label ?? key;
+  return trackTable(
+    [['N°'], ['Lieu', true], ['Type', true], ['Réponses'], ['Sans punaise'], ['Écart moyen'], ['Points moyens'], ['Temps moyen']],
+    places.map((p) => [String(p.idx + 1), p.title, labelOf(p.category), dash(p.answers), dash(p.missed), dash(p.distKm, ' km'), dash(p.points), dash(p.seconds, ' s')]),
+    'La partie du jour n\'a pas encore de lieux.',
+  );
+}
+
+function renderTrackEvents(events) {
+  const details = (data) => Object.entries(data).map(([key, value]) => `${key} ${value === true ? 'oui' : value === false ? 'non' : value}`).join(', ');
+  return trackTable(
+    [['Heure', true], ['Événement', true], ['Joueur', true], ['Détails', true]],
+    events.map((e) => [eventTime.format(new Date(e.at)), EVENT_LABELS[e.type] ?? e.type, e.pseudo ?? (e.visitor ? `visiteur ${e.visitor.slice(0, 6)}` : '-'), details(e.data)]),
+    'Aucun événement pour ce filtre.',
+  );
+}
+
+const describeKind = (player) => (player.kind === 'guest' ? 'invité' : `compte ${listing(player.providers.map(providerName))}`);
+// Nom d'un fournisseur, même s'il n'est plus actif sur ce serveur.
+const providerName = (name) => providerLabel(name).replace(/^./, (letter) => letter.toUpperCase());
+
+function renderTrackPlayers(players) {
+  const day = (iso) => new Date(iso).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
+  return trackTable(
+    [['N°'], ['Pseudo', true], ['Type', true], ['Inscrit le'], ['Vu le'], ['Parties finies'], ['Meilleur score']],
+    players.map((p) => [String(p.id), p.pseudo, describeKind(p), day(p.createdAt), day(p.lastSeenAt), dash(p.finished), dash(p.best)]),
+    'Aucun joueur.',
+  );
+}
+
+function fillMergeSelects(players) {
+  const options = (placeholder) => [
+    h('option', { value: '', text: placeholder }),
+    ...players.map((p) => h('option', { value: String(p.id), text: `n°${p.id} ${p.pseudo}, ${describeKind(p)}` })),
+  ];
+  $('mergeFrom').replaceChildren(...options('Fiche à supprimer'));
+  $('mergeInto').replaceChildren(...options('Fiche à garder'));
+}
+
+// Demande au serveur ce que la fusion ferait, le montre, puis fusionne sur accord.
+async function onMerge(event) {
+  event.preventDefault();
+  const body = { from: Number($('mergeFrom').value), into: Number($('mergeInto').value) };
+  try {
+    const { plan } = await api('/api/admin/fusion', { method: 'POST', body: { ...body, apercu: true } });
+    if (plan.conflict) {
+      toast(`Les deux fiches ont chacune une connexion ${providerName(plan.conflict)}. Fusion impossible.`);
+      return;
+    }
+    const count = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+    const lines = [
+      `La fiche "${plan.from.pseudo}" sera supprimée. "${plan.into.pseudo}" garde son pseudo.`,
+      `Parties reprises : ${count(plan.kept.length, 'partie', 'parties')}.`,
+      plan.lost.length ? `Parties perdues, car "${plan.into.pseudo}" a déjà joué ces jours-là : ${count(plan.lost.length, 'partie', 'parties')}.` : null,
+      plan.providers.length ? `Connexions transmises : ${listing(plan.providers.map(providerName))}.` : null,
+      'Cette fusion ne peut pas être annulée depuis cette page.',
+    ].filter(Boolean);
+    if (!window.confirm(lines.join('\n'))) return;
+    await api('/api/admin/fusion', { method: 'POST', body });
+    toast(`Fiches fusionnées dans "${plan.into.pseudo}".`);
+    await showTrack('players');
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function showTrack(tab) {
+  app.admin.trackTab = tab;
+  for (const button of document.querySelectorAll('.tab[data-track]')) button.setAttribute('aria-selected', String(button.dataset.track === tab));
+  $('trackFilter').hidden = tab !== 'events';
+  $('mergeForm').hidden = tab !== 'players';
+  $('mergeNote').hidden = tab !== 'players';
+  const body = $('trackBody');
+  body.replaceChildren(h('p', { class: 'empty', text: 'Chargement.' }));
+  try {
+    if (tab === 'players') {
+      const { players } = await api('/api/admin/joueurs');
+      fillMergeSelects(players);
+      body.replaceChildren(renderTrackPlayers(players));
+    } else if (tab === 'events') {
+      const query = new URLSearchParams();
+      if ($('trackType').value) query.set('type', $('trackType').value);
+      if ($('trackPseudo').value.trim()) query.set('pseudo', $('trackPseudo').value.trim());
+      const { events } = await api(`/api/admin/evenements?${query}`);
+      body.replaceChildren(renderTrackEvents(events), h('p', { class: 'note', text: `${events.length} événements, du plus récent au plus ancien.` }));
+    } else {
+      const overview = await api('/api/admin/suivi');
+      body.replaceChildren(tab === 'days' ? renderTrackDays(overview) : renderTrackPlaces(overview));
+    }
+  } catch (err) {
+    body.replaceChildren(h('p', { class: 'empty', text: err.message }));
+  }
+}
+
+function openTrack() {
+  if ($('trackType').options.length === 1) {
+    for (const [type, text] of Object.entries(EVENT_LABELS)) $('trackType').append(h('option', { value: type, text }));
+  }
+  $('trackDialog').showModal();
+  showTrack(app.admin.trackTab ?? 'days');
+}
+
 async function showAdmin() {
   const { admin } = app;
   show('admin');
@@ -1065,7 +1215,22 @@ function wire() {
   $('logoutBtn').addEventListener('click', onLogout);
   $('pinForm').addEventListener('submit', onPinSave);
   $('pinCancel').addEventListener('click', resetPinForm);
-  for (const tab of document.querySelectorAll('.tab')) tab.addEventListener('click', () => loadBoard(tab.dataset.scope));
+  for (const tab of document.querySelectorAll('.tab[data-scope]')) tab.addEventListener('click', () => loadBoard(tab.dataset.scope));
+  for (const tab of document.querySelectorAll('.tab[data-track]')) tab.addEventListener('click', () => showTrack(tab.dataset.track));
+  $('openTrack').addEventListener('click', openTrack);
+  $('mergeForm').addEventListener('submit', onMerge);
+  $('trackFilter').addEventListener('submit', (event) => {
+    event.preventDefault();
+    showTrack('events');
+  });
+  // Erreurs de la page, remontées au suivi. Cinq au plus par chargement :
+  // une erreur qui se répète à chaque image ne doit pas noyer le journal.
+  let reported = 0;
+  const reportError = (message, fichier, ligne) => {
+    if (reported++ < 5) report('erreur_page', { message: String(message), fichier: String(fichier ?? '').replace(location.origin, ''), ligne });
+  };
+  window.addEventListener('error', (event) => reportError(event.message, event.filename, event.lineno));
+  window.addEventListener('unhandledrejection', (event) => reportError(event.reason?.message ?? event.reason));
 
   for (const dialog of document.querySelectorAll('dialog')) {
     dialog.addEventListener('click', (e) => {
@@ -1098,7 +1263,7 @@ async function init() {
   if (params.has('erreur')) toast(params.get('erreur'));
   if (params.has('erreur') || cameFrom) history.replaceState(null, '', location.pathname);
   try {
-    const me = await api('/api/me');
+    const me = await api('/api/me?visite=1');
     Object.assign(app, {
       me: me.user, providers: me.providers ?? [], devLogin: me.devLogin,
       attribution: me.attribution, adminStyleUrl: me.adminStyleUrl,

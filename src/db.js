@@ -210,6 +210,17 @@ const SCHEMA = `
     PRIMARY KEY (user_id, date)
   );
   CREATE INDEX IF NOT EXISTS results_by_date ON results (date, score DESC);
+  CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY,
+    at TEXT NOT NULL,
+    day TEXT NOT NULL,
+    type TEXT NOT NULL,
+    user_id INTEGER,
+    pseudo TEXT,
+    visitor TEXT,
+    data TEXT
+  );
+  CREATE INDEX IF NOT EXISTS events_by_day ON events (day, type);
 `;
 
 // La base : un fichier SQLite par défaut, ou Postgres quand DATABASE_URL est
@@ -256,7 +267,7 @@ if (db.engine === 'postgres') {
   // Supabase publie toute table du schéma public par son API. La sécurité
   // par ligne, sans aucune règle, ferme cet accès : seul ce serveur,
   // connecté en propriétaire, lit et écrit.
-  for (const table of ['meta', 'users', 'identities', 'sessions', 'pins', 'dailies', 'daily_pins', 'progress', 'guesses', 'results']) {
+  for (const table of ['meta', 'users', 'identities', 'sessions', 'pins', 'dailies', 'daily_pins', 'progress', 'guesses', 'results', 'events']) {
     await db.exec(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`);
   }
 }

@@ -42,6 +42,8 @@ export const config = {
   // Certificat de l'autorité qui signe la base, quand elle n'est pas publique.
   databaseCaFile: env.DATABASE_CA_FILE || '',
   timezone: env.GAME_TIMEZONE || 'Europe/Paris',
+  // "debug" ajoute au journal les fichiers de la page et les tuiles de carte.
+  logLevel: env.LOG_LEVEL === 'debug' ? 'debug' : 'info',
   // Fournisseurs de connexion. Chacun s'active quand ses identifiants sont
   // remplis, et son bouton apparaît alors sur l'accueil.
   auth: {

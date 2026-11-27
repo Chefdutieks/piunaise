@@ -1,6 +1,6 @@
 {
   "name": "punaise",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Jeu de géographie quotidien : 10 lieux à épingler sur la carte.",
   "private": true,
   "type": "module",
@@ -15,7 +15,8 @@
     "zones": "node scripts/build-zones.mjs",
     "shapes": "node scripts/build-shapes.mjs",
     "texts": "node scripts/build-texts.mjs",
-    "export:postgres": "node scripts/export-postgres.mjs"
+    "export:postgres": "node scripts/export-postgres.mjs",
+    "journal": "node scripts/journal.mjs"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "5.3.0",

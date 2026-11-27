@@ -4,6 +4,21 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
+## [0.2.2] - 2026-11-27
+
+### Ajouté
+
+- Journal du serveur : une ligne par requête et par action de joueur, au format `clé=valeur`. Elle se lit avec `docker logs piunaise` sur le NUC.
+- Suivi des joueurs, enregistré dans la table `events` : visite, inscription, connexion, début de partie, lieu affiché, réponse avec son écart et ses points, fin de partie, classement ouvert, résultat copié, erreur de la page, erreur du serveur.
+- Page de suivi pour l'admin, ouverte par "Voir le suivi des joueurs" sur `/admin` : chiffres des 14 derniers jours, détail des lieux du jour, journal filtrable par événement et par pseudo.
+- Commande `npm run journal` pour lire le suivi depuis un terminal.
+- Onglet "Joueurs" dans la page de suivi : la liste des fiches, et la fusion de deux fiches d'un même joueur. La fusion montre d'abord ce qu'elle reprend et ce qu'elle perd, puis demande une confirmation.
+- Le suivi ne garde aucune adresse IP. Les visiteurs sans compte sont comptés par une empreinte qui change chaque jour. Les événements de plus de 180 jours sont supprimés.
+
+### Corrigé
+
+- Une partie d'essai n'est plus transmise quand un invité rejoint un compte. Sa clé porte le numéro de l'invité, donc le compte ne pouvait pas la rouvrir.
+
 ## [0.2.1] - 2026-11-27
 
 ### Corrigé

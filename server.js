@@ -11,8 +11,10 @@ import { adminOverview, createPin, removePin, updatePin } from './src/admin.js';
 import { stampAssets } from './src/assets.js';
 import {
   AuthError, createGuest, createSession, currentUser, destroySession, devProfile, forgetSession,
-  isAdmin, loginWithProvider, pseudoAvailability, publicUser, purgeExpiredSessions, renameUser,
+  isAdmin, listPlayers, loginWithProvider, mergePlayers, mergePreview, pseudoAvailability, pseudoOf, publicUser,
+  purgeExpiredSessions, renameUser,
 } from './src/auth.js';
+import { deviceOf, logLine, overview, purgeOldEvents, recentEvents, track, visitorOf } from './src/events.js';
 import { scheduleBackups } from './src/backup.js';
 import { config, enabledProviders, ROOT } from './src/config.js';
 import { authUrl, profileFromCallback, providerLabel, providerList } from './src/providers.js';
@@ -130,6 +132,13 @@ function rateLimit(key, max, windowMs) {
   if (bucket.count > max) throw new HttpError(429, 'Trop de requêtes. Réessaie dans un instant.');
 }
 
+// Qui fait l'action, pour le suivi : le joueur connecté s'il y en a un, et
+// l'empreinte anonyme du visiteur pour la journée.
+const whoIs = (ctx) => ({ user: ctx.user, visitor: visitorOf(clientIp(ctx.req), ctx.req.headers['user-agent'] || '') });
+
+// Nom d'une partie dans le suivi : "jour" pour la partie du jour, "essai" sinon.
+const gameKind = (state) => (state.practice ? 'essai' : 'jour');
+
 function requireUser(ctx) {
   if (!ctx.user) throw new HttpError(401, 'Choisis un pseudo pour jouer.');
   return ctx.user;
@@ -218,29 +227,40 @@ async function signIn(ctx, profile) {
   await forgetSession(ctx.req);
   await createSession(ctx.res, userId);
   invalidateLeaderboard();
+  const before = ctx.user ? (ctx.user.kind === 'guest' ? 'invité' : 'compte') : 'personne';
+  await track('connexion', { ...whoIs(ctx), user: { id: userId, pseudo: await pseudoOf(userId) } }, { fournisseur: profile.provider, avant: before });
 }
 
 // Une connexion ratée ramène à l'accueil avec un message, jamais à une page
 // d'erreur brute.
-function loginFailed(res, name, err) {
+async function loginFailed(ctx, name, err) {
   if (!(err instanceof AuthError)) console.error(`connexion ${name} :`, err);
   const message = err instanceof AuthError ? err.message : `La connexion ${providerLabel(name)} a échoué.`;
-  redirect(res, `/?erreur=${encodeURIComponent(message)}`);
+  await track('connexion_echec', whoIs(ctx), { fournisseur: name, raison: message });
+  redirect(ctx.res, `/?erreur=${encodeURIComponent(message)}`);
 }
 
 const routes = [
   // La version sert à vérifier, après une mise en ligne, quel code tourne.
   ['GET', /^\/healthz$/, (ctx) => sendJson(ctx.res, 200, { ok: true, version: config.version })],
 
-  ['GET', /^\/api\/me$/, (ctx) => sendJson(ctx.res, 200, {
-    user: publicUser(ctx.user),
-    version: config.version,
-    providers: providerList(),
-    devLogin: config.devLogin,
-    today: todayStr(),
-    attribution: config.tiles.attribution,
-    adminStyleUrl: isAdmin(ctx.user) ? config.tiles.adminStyleUrl : null,
-  })],
+  ['GET', /^\/api\/me$/, async (ctx) => {
+    // ?visite=1 : la page vient de s'ouvrir. Les rappels faits quand l'onglet
+    // revient au premier plan ne comptent pas comme une visite.
+    if (ctx.url.searchParams.has('visite')) {
+      const { device, os, browser } = deviceOf(ctx.req.headers['user-agent']);
+      await track('visite', whoIs(ctx), { appareil: device, systeme: os, navigateur: browser });
+    }
+    sendJson(ctx.res, 200, {
+      user: publicUser(ctx.user),
+      version: config.version,
+      providers: providerList(),
+      devLogin: config.devLogin,
+      today: todayStr(),
+      attribution: config.tiles.attribution,
+      adminStyleUrl: isAdmin(ctx.user) ? config.tiles.adminStyleUrl : null,
+    });
+  }],
 
   ['POST', /^\/api\/guest$/, async (ctx) => {
     if (ctx.user) throw new HttpError(409, 'Tu es déjà connecté.');
@@ -248,6 +268,7 @@ const routes = [
     const body = await readJson(ctx.req);
     const guest = await createGuest(body.pseudo);
     await createSession(ctx.res, guest.id);
+    await track('inscription', { ...whoIs(ctx), user: guest }, { type: 'invité' });
     sendJson(ctx.res, 201, { user: guest });
   }],
 
@@ -256,11 +277,34 @@ const routes = [
     const body = await readJson(ctx.req);
     const pseudo = await renameUser(user.id, body.pseudo);
     invalidateLeaderboard();
+    await track('pseudo_change', whoIs(ctx), { ancien: user.pseudo, nouveau: pseudo });
     sendJson(ctx.res, 200, { user: { ...publicUser(user), pseudo } });
   }],
 
   ['POST', /^\/api\/logout$/, async (ctx) => {
     await destroySession(ctx.req, ctx.res);
+    if (ctx.user) await track('deconnexion', whoIs(ctx));
+    sendJson(ctx.res, 200, { ok: true });
+  }],
+
+  // Événements que seul le navigateur connaît : un résultat copié, une
+  // erreur de la page. Les types et les champs acceptés sont fixés ici.
+  ['POST', /^\/api\/event$/, async (ctx) => {
+    rateLimit(`event:${clientIp(ctx.req)}`, 40, 60e3);
+    const body = await readJson(ctx.req);
+    const text = (value, max) => (typeof value === 'string' ? value.slice(0, max) : undefined);
+    if (body.type === 'partage') {
+      await track('partage', whoIs(ctx));
+    } else if (body.type === 'erreur_page') {
+      await track('erreur_page', whoIs(ctx), {
+        message: text(body.message, 300),
+        fichier: text(body.fichier, 120),
+        ligne: Number.isInteger(body.ligne) ? body.ligne : undefined,
+        ...deviceOf(ctx.req.headers['user-agent']),
+      });
+    } else {
+      throw new HttpError(400, 'Événement inconnu.');
+    }
     sendJson(ctx.res, 200, { ok: true });
   }],
 
@@ -272,11 +316,13 @@ const routes = [
   }],
 
   // Connexion par un fournisseur, étape 1 : départ vers Google, Apple...
-  ['GET', /^\/auth\/([a-z]+)$/, (ctx, name) => {
+  ['GET', /^\/auth\/([a-z]+)$/, async (ctx, name) => {
     try {
-      redirect(ctx.res, authUrl(name, ctx.res));
+      const address = authUrl(name, ctx.res);
+      await track('connexion_depart', whoIs(ctx), { fournisseur: name });
+      redirect(ctx.res, address);
     } catch (err) {
-      loginFailed(ctx.res, name, err);
+      await loginFailed(ctx, name, err);
     }
   }],
 
@@ -286,7 +332,7 @@ const routes = [
       await signIn(ctx, await profileFromCallback(name, ctx.req, ctx.res, ctx.url.searchParams));
       redirect(ctx.res, `/?connexion=${name}`);
     } catch (err) {
-      loginFailed(ctx.res, name, err);
+      await loginFailed(ctx, name, err);
     }
   }],
 
@@ -319,14 +365,23 @@ const routes = [
     const user = requireUser(ctx);
     // ?partie=<clé> rouvre une partie d'essai du joueur, sinon la daily du jour.
     const key = ctx.url.searchParams.get('partie');
-    sendJson(ctx.res, 200, await getState(user.id, key && ownsPractice(key, user.id) ? key : todayStr()));
+    const state = await getState(user.id, key && ownsPractice(key, user.id) ? key : todayStr());
+    // Un lieu affiché pour la première fois. Un rechargement de page le
+    // retrouve déjà ouvert, et ne compte pas.
+    if (state.current?.firstShown) {
+      const place = { partie: gameKind(state), lieu: state.current.idx + 1, titre: state.current.title, type: state.current.category };
+      await track(state.current.idx === 0 ? 'partie_debut' : 'lieu_affiche', whoIs(ctx), place);
+    }
+    sendJson(ctx.res, 200, state);
   }],
 
   // Partie d'essai : 13 nouveaux lieux, hors classement, autant de fois qu'on veut.
   ['POST', /^\/api\/practice$/, async (ctx) => {
     const user = requireUser(ctx);
     rateLimit(`practice:${user.id}`, 40, 3600e3);
-    sendJson(ctx.res, 201, await getState(user.id, await startPractice(user.id)));
+    const state = await getState(user.id, await startPractice(user.id));
+    await track('partie_debut', whoIs(ctx), { partie: 'essai', lieu: 1, titre: state.current.title, type: state.current.category });
+    sendJson(ctx.res, 201, state);
   }],
 
   ['POST', /^\/api\/guess$/, async (ctx) => {
@@ -338,11 +393,72 @@ const routes = [
     const finished = await submitGuess(user.id, String(body.date), body.idx, placed ? Number(body.lat) : null, placed ? Number(body.lng) : null);
     if (finished) invalidateLeaderboard();
     // open: false : le pin suivant reste caché, son chrono n'a pas démarré.
-    sendJson(ctx.res, 200, await getState(user.id, String(body.date), { open: false }));
+    const state = await getState(user.id, String(body.date), { open: false });
+    const answer = state.done.at(-1);
+    await track('reponse', whoIs(ctx), {
+      partie: gameKind(state),
+      lieu: answer.idx + 1,
+      titre: answer.title,
+      type: answer.category,
+      manque: answer.missed,
+      km: answer.missed ? undefined : Math.round(answer.distKm),
+      points: answer.points,
+      secondes: Math.round(answer.seconds * 10) / 10,
+      lat: answer.guess ? Math.round(answer.guess.lat * 1000) / 1000 : undefined,
+      lng: answer.guess ? Math.round(answer.guess.lng * 1000) / 1000 : undefined,
+    });
+    if (finished) {
+      await track('partie_fin', whoIs(ctx), { partie: gameKind(state), score: state.score, maximum: state.maxScore, secondes: Math.round(state.seconds) });
+    }
+    sendJson(ctx.res, 200, state);
   }],
 
   ['GET', /^\/api\/leaderboard$/, async (ctx) => {
-    sendJson(ctx.res, 200, await leaderboard(ctx.url.searchParams.get('scope'), todayStr(), ctx.user?.id ?? null));
+    const board = await leaderboard(ctx.url.searchParams.get('scope'), todayStr(), ctx.user?.id ?? null);
+    await track('classement', whoIs(ctx), { vue: board.scope });
+    sendJson(ctx.res, 200, board);
+  }],
+
+  // Suivi : chiffres des 14 derniers jours et détail de la partie du jour.
+  ['GET', /^\/api\/admin\/suivi$/, async (ctx) => {
+    requireAdmin(ctx);
+    sendJson(ctx.res, 200, await overview());
+  }],
+
+  // Suivi : les derniers événements, filtrés par type ou par pseudo.
+  ['GET', /^\/api\/admin\/evenements$/, async (ctx) => {
+    requireAdmin(ctx);
+    const query = ctx.url.searchParams;
+    sendJson(ctx.res, 200, { events: await recentEvents({ type: query.get('type'), search: query.get('pseudo'), before: query.get('avant') }) });
+  }],
+
+  ['GET', /^\/api\/admin\/joueurs$/, async (ctx) => {
+    requireAdmin(ctx);
+    sendJson(ctx.res, 200, { players: await listPlayers() });
+  }],
+
+  // Fusion de deux fiches : "from" est versée dans "into", puis supprimée.
+  // Avec apercu: true, la réponse décrit la fusion sans rien écrire.
+  ['POST', /^\/api\/admin\/fusion$/, async (ctx) => {
+    requireAdmin(ctx);
+    const body = await readJson(ctx.req);
+    const fromId = Number(body.from);
+    const intoId = Number(body.into);
+    if (!Number.isInteger(fromId) || !Number.isInteger(intoId)) throw new HttpError(400, 'Fiches invalides.');
+    if (body.apercu) {
+      sendJson(ctx.res, 200, { plan: await mergePreview(fromId, intoId) });
+      return;
+    }
+    const plan = await mergePlayers(fromId, intoId);
+    invalidateLeaderboard();
+    await track('fusion', whoIs(ctx), {
+      de: plan.from.pseudo,
+      vers: plan.into.pseudo,
+      parties_reprises: plan.kept.length,
+      parties_perdues: plan.lost.length,
+      connexions: plan.providers.join(' ') || undefined,
+    });
+    sendJson(ctx.res, 200, { plan });
   }],
 
   ['GET', /^\/api\/admin\/pins$/, async (ctx) => {
@@ -397,7 +513,10 @@ async function handle(req, res) {
   for (const [method, pattern, handler] of routes) {
     const match = pattern.exec(url.pathname);
     if (!match || method !== req.method) continue;
-    await handler({ req, res, url, user: await currentUser(req) }, ...match.slice(1));
+    const user = await currentUser(req);
+    // Gardé pour la ligne de journal écrite à la fin de la requête.
+    req.player = user;
+    await handler({ req, res, url, user }, ...match.slice(1));
     return;
   }
   const dynamic = ['/api/', '/auth/', '/tiles/'].some((p) => url.pathname.startsWith(p));
@@ -405,10 +524,32 @@ async function handle(req, res) {
   await serveStatic(req, res, url.pathname);
 }
 
+// Fichiers de la page et tuiles de carte : des dizaines par écran. Ils
+// n'entrent au journal qu'en cas d'échec, ou avec LOG_LEVEL=debug.
+const isQuiet = (path) => path.startsWith('/tiles/') || path === '/healthz' || !['/api/', '/auth/'].some((p) => path.startsWith(p));
+
 const server = createServer((req, res) => {
+  const started = performance.now();
+  // Le chemin seul, sans ses paramètres : l'adresse de retour d'une connexion
+  // porte un code à usage unique, qui n'a rien à faire dans un journal.
+  const path = new URL(req.url, 'http://local').pathname;
+  res.on('finish', () => {
+    if (isQuiet(path) && res.statusCode < 400 && config.logLevel !== 'debug') return;
+    logLine('http', {
+      methode: req.method,
+      chemin: path,
+      statut: res.statusCode,
+      ms: Math.round(performance.now() - started),
+      joueur: req.player?.id,
+      pseudo: req.player?.pseudo,
+    });
+  });
   handle(req, res).catch((err) => {
     const status = err.status || 500;
-    if (status >= 500) console.error(`${req.method} ${req.url} :`, err);
+    if (status >= 500) {
+      console.error(`${req.method} ${path} :`, err);
+      track('erreur_serveur', { user: req.player ?? null }, { methode: req.method, chemin: path, message: String(err.message).slice(0, 300) });
+    }
     if (res.headersSent) {
       res.end();
       return;
@@ -427,6 +568,7 @@ await purgeExpiredSessions();
 // Une purge ratée (base injoignable un instant) se retente à l'heure suivante.
 setInterval(() => {
   purgeExpiredSessions().catch((err) => console.error(`purge des sessions impossible : ${err.message}`));
+  purgeOldEvents().catch((err) => console.error(`purge du suivi impossible : ${err.message}`));
 }, 3600e3).unref();
 await scheduleBackups();
 setInterval(() => buckets.clear(), 3600e3).unref();

@@ -51,6 +51,8 @@ npm test
 - Deux connexions qui portent la même adresse vérifiée rejoignent le même compte. Google, Apple et Discord garantissent l'adresse. Microsoft et Facebook ne la garantissent pas : le jeu ne la retient pas.
 - Pendant la saisie d'un pseudo, le jeu dit s'il est libre ou déjà pris.
 
+Un invité garde sa fiche s'il se connecte depuis le navigateur où il a joué : le jeu le reconnaît par son cookie. Depuis un autre navigateur, la connexion crée une seconde fiche, au prénom donné par le fournisseur. L'admin réunit alors les deux dans `/admin`, "Voir le suivi des joueurs", onglet "Joueurs". La première fiche choisie est versée dans la seconde, puis supprimée. Les parties des jours que la seconde n'a pas joués sont reprises, les autres sont perdues. Les connexions, les sessions et les pins perso suivent. Seul l'admin peut fusionner : un invité n'a aucune preuve d'identité hors de son cookie.
+
 Chaque fournisseur s'active quand ses identifiants sont remplis dans `.env`. Son bouton apparaît alors sur l'accueil. Sans aucun identifiant, le jeu se joue au pseudo.
 
 | Fournisseur | Variables | Où créer les identifiants | À savoir |
@@ -127,6 +129,7 @@ Le constructeur accepte six options pour ne refaire qu'une partie du travail :
 | `src/auth.js` | Sessions, pseudos, comptes et identités reliées |
 | `src/providers.js` | Parcours de connexion de chaque fournisseur |
 | `src/assets.js` | Empreinte de contenu dans l'adresse des fichiers de la page |
+| `src/events.js` | Journal du serveur et suivi des joueurs |
 | `src/leaderboard.js` | Classements jour, 7 jours, général |
 | `src/admin.js` | Pins perso |
 | `src/tiles.js` | Cache des tuiles de carte |
@@ -173,6 +176,45 @@ git fetch --tags && git checkout v0.2.0 && docker compose up -d --build
 ```
 
 La base n'est pas touchée. `https://piunaise.app/healthz` doit ensuite répondre avec le numéro attendu. Revenir en arrière se fait par la même commande avec l'étiquette précédente.
+
+## Journal et suivi
+
+Le serveur écrit une ligne par requête et par action de joueur, au format `clé=valeur` :
+
+```text
+2026-11-27T15:57:46.357Z reponse joueur=3 pseudo=Camille partie=jour lieu=1 titre=Crète type=ile manque=non km=1828 points=19 secondes=4.2
+2026-11-27T15:57:46.357Z http methode=POST chemin=/api/guess statut=200 ms=1 joueur=3 pseudo=Camille
+```
+
+Les heures de ces lignes sont en temps universel. Les fichiers de la page et les tuiles de carte n'y entrent qu'en cas d'échec, ou avec `LOG_LEVEL=debug`.
+
+Trois façons de lire ce qui se passe :
+
+| Où | Commande ou chemin | Ce qu'on y voit |
+|---|---|---|
+| Sur le NUC, en direct | `docker logs -f piunaise` | Toutes les lignes, au fil de l'eau |
+| Dans le jeu | `/admin`, puis "Voir le suivi des joueurs" | 14 jours de chiffres, les lieux du jour, le journal filtrable |
+| Dans un terminal | `npm run journal`, ou `docker exec piunaise node scripts/journal.mjs` sur le NUC | Les derniers événements, ou le tableau des jours avec `--jours` |
+
+`docker logs piunaise 2>&1 | grep reponse` ne garde que les réponses. `grep "pseudo=Camille"` suit un joueur.
+
+Les actions de joueur sont aussi enregistrées dans la table `events` :
+
+| Événement | Moment |
+|---|---|
+| `visite` | La page s'ouvre, avec le type d'appareil, le système et le navigateur |
+| `inscription` | Un invité choisit son pseudo |
+| `connexion_depart`, `connexion`, `connexion_echec` | Un joueur part chez un fournisseur, en revient connecté, ou échoue |
+| `partie_debut`, `lieu_affiche` | Un lieu s'affiche pour la première fois |
+| `reponse` | Une réponse, avec l'écart, les points, le temps et la position posée |
+| `partie_fin` | La partie se termine, avec le score et le temps total |
+| `classement`, `partage` | Le classement est ouvert, le résultat est copié |
+| `pseudo_change`, `deconnexion` | Le joueur change de pseudo ou se déconnecte |
+| `erreur_page`, `erreur_serveur` | Une erreur dans le navigateur d'un joueur, ou sur le serveur |
+
+Le suivi ne garde aucune adresse IP. Un visiteur sans compte est compté par une empreinte calculée à partir de son adresse, de son navigateur et de la date : elle change chaque jour et ne permet pas de retrouver l'adresse. Les événements de plus de 180 jours sont supprimés. Les joueurs sont suivis par leur numéro et leur pseudo, donc ce suivi est une donnée personnelle : préviens tes joueurs si le jeu sort du cercle d'amis.
+
+La page de suivi demande un compte admin, donc une connexion Google configurée et ton adresse dans `ADMIN_EMAILS`. Sans cela, il reste `docker logs` et `npm run journal`.
 
 ## Sauvegardes
 

@@ -12,6 +12,8 @@ COPY server.js ./
 COPY src ./src
 COPY public ./public
 COPY catalog ./catalog
+# Lecture du suivi des joueurs depuis un terminal : docker exec piunaise node scripts/journal.mjs
+COPY scripts/journal.mjs ./scripts/journal.mjs
 
 # La base et le cache de tuiles vivent dans un volume, hors de l'image.
 RUN mkdir -p /app/data && chown -R node:node /app/data

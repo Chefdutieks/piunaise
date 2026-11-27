@@ -422,6 +422,14 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
   color: var(--encre);
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.4);
 }
+/* Fenêtre de suivi : des tableaux larges, donc toute la place disponible. */
+.sheet.wide { width: min(1180px, calc(100vw - 20px)); max-height: 92dvh; }
+.track-filter { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.track-filter > * { flex: 1 1 160px; width: auto; }
+.track-filter .btn { flex: 0 0 auto; }
+.sheet.wide .board td { padding-block: 7px; font-size: 14px; }
+/* Dernière colonne du journal : les détails passent à la ligne. */
+.sheet.wide .board td.left:last-child { white-space: normal; min-width: 240px; color: var(--gris); }
 .sheet::backdrop { background: rgba(21, 21, 21, 0.62); }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
 .sheet h2 { font-size: 34px; font-weight: 800; font-stretch: 75%; line-height: 1; }

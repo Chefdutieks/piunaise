@@ -375,10 +375,12 @@ export async function getState(userId, date, { open = true } = {}) {
   const finished = guesses.length >= pins.length;
   let current = null;
   if (!finished && open) {
-    await markShownStmt.run(userId, date, guesses.length, Date.now());
+    // Une ligne écrite : le lieu s'affiche pour la première fois. Aucune : le
+    // joueur recharge sa page, le chrono court déjà.
+    const { changes } = await markShownStmt.run(userId, date, guesses.length, Date.now());
     const shownAt = (await shownStmt.get(userId, date, guesses.length)).shown_at;
     // Temps déjà écoulé sur ce lieu : non nul après un rechargement de page.
-    current = { ...prompt(pins[guesses.length]), elapsedSeconds: Math.max(0, (Date.now() - shownAt) / 1000) };
+    current = { ...prompt(pins[guesses.length]), elapsedSeconds: Math.max(0, (Date.now() - shownAt) / 1000), firstShown: changes > 0 };
   }
   return {
     date,
