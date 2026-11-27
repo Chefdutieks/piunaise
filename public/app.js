@@ -212,6 +212,27 @@ const zoneRing = (center, zone) => (zone.aKm === zone.bKm ? circleRing(center, z
 const worldView = () => ({ center: [10, 25], zoom: window.innerWidth < 640 ? 0.3 : 1.2 });
 const resetView = (map) => map.jumpTo(worldView());
 
+// Vitesse du zoom. Les réglages d'origine de MapLibre demandent une
+// quarantaine de crans de molette pour aller du monde à une ville, alors que
+// le joueur n'a que 30 secondes. Chaque valeur est un zoom par pixel défilé.
+// - wheel : molette d'une souris, par crans de 100 px (origine 1/450).
+// - trackpad : deux doigts sur un pavé tactile, et les petits défilements
+//   qu'envoie une souris sur Mac (origine 1/100).
+// - pinch : pincement sur un pavé tactile, que le navigateur transmet comme
+//   une molette avec la touche Ctrl. À 1/50 la carte suit les doigts, à 1/25
+//   elle va deux fois plus vite.
+const ZOOM_RATE = { wheel: 1 / 100, trackpad: 1 / 50, pinch: 1 / 25 };
+
+function speedUpZoom(map) {
+  map.scrollZoom.setWheelZoomRate(ZOOM_RATE.wheel);
+  map.scrollZoom.setZoomRate(ZOOM_RATE.trackpad);
+  // MapLibre n'a qu'un réglage pour le pavé tactile. On le change au vol, avant
+  // qu'il ne traite l'événement, selon qu'il s'agit d'un pincement ou non.
+  map.getContainer().addEventListener('wheel', (event) => {
+    map.scrollZoom.setZoomRate(event.ctrlKey ? ZOOM_RATE.pinch : ZOOM_RATE.trackpad);
+  }, { capture: true, passive: true });
+}
+
 function makeMap(elementId, style) {
   const map = new maplibregl.Map({
     container: elementId,
@@ -227,6 +248,7 @@ function makeMap(elementId, style) {
   // La carte reste à plat, nord en haut : pas de rotation au clavier ni au pincement.
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
+  speedUpZoom(map);
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
   // Les crédits de la carte démarrent repliés derrière leur bouton "i" :
   // dépliés, ils mangent une ligne entière sur un téléphone.
