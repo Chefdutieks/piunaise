@@ -9,6 +9,7 @@ Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mine
 ### Ajouté
 
 - Connexion avec un compte Google. Le bouton apparaît sur l'accueil et dans "Mon compte" dès que `GOOGLE_CLIENT_ID` et `GOOGLE_CLIENT_SECRET` sont remplis dans `.env`. Un invité qui se connecte garde son pseudo et son historique.
+- Slogan de l'accueil : "Dix lieux, un essai et une dignité à défendre".
 - Message de confirmation au retour de Google, avec le pseudo du compte.
 - Numéro de version affiché sur l'accueil et dans "Mon compte", renvoyé par `/healthz` et écrit au démarrage dans le journal du serveur.
 - Tests du parcours Google contre un faux Google : adresse de retour, jeton anti-CSRF, jetons refusés.
