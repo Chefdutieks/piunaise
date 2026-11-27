@@ -1,0 +1,25 @@
+{
+  "name": "punaise",
+  "version": "0.1.0",
+  "description": "Jeu de géographie quotidien : 10 lieux à épingler sur la carte.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test test/",
+    "catalog": "node scripts/build-catalog.mjs && node scripts/build-zones.mjs",
+    "zones": "node scripts/build-zones.mjs",
+    "shapes": "node scripts/build-shapes.mjs",
+    "texts": "node scripts/build-texts.mjs",
+    "export:postgres": "node scripts/export-postgres.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "5.3.0",
+    "maplibre-gl": "4.7.1",
+    "pg": "8.23.1"
+  }
+}

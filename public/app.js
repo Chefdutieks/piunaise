@@ -1,0 +1,1019 @@
+// Interface de Piùnaise. Le serveur garde les réponses : ce fichier ne
+// connaît la position d'un lieu qu'après la validation du joueur.
+
+/* global maplibregl */
+
+const $ = (id) => document.getElementById(id);
+const number = new Intl.NumberFormat('fr-FR');
+
+const app = {
+  me: null,
+  googleEnabled: false,
+  devLogin: false,
+  attribution: '',
+  adminStyleUrl: null,
+  daily: null,
+  phase: 'idle',        // idle | guess | reveal | finished
+  busy: false,
+  map: null,
+  mapReady: null,
+  markers: [],
+  draft: null,
+  nextAt: 0,
+  // Clé de la partie d'essai ouverte, ou null pendant la daily.
+  practiceKey: null,
+  boardScope: 'day',
+  admin: { map: null, markers: [], draft: null, editing: null, data: null },
+};
+
+// ---- Outils ---------------------------------------------------------------
+
+// Crée un élément. Le texte passe toujours par textContent : un pseudo ou un
+// titre de pin perso ne peut pas injecter de HTML.
+function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value === false || value == null) continue;
+    if (key === 'class') el.className = value;
+    else if (key === 'text') el.textContent = value;
+    else if (key.startsWith('on')) el.addEventListener(key.slice(2), value);
+    else el.setAttribute(key, value === true ? '' : value);
+  }
+  el.append(...children.filter((c) => c != null));
+  return el;
+}
+
+async function api(path, { method = 'GET', body } = {}) {
+  const res = await fetch(path, {
+    method,
+    credentials: 'same-origin',
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    // Réponse sans JSON : traitée comme une erreur réseau ci-dessous.
+  }
+  if (!res.ok) throw Object.assign(new Error(data?.error || 'Le serveur ne répond pas.'), { status: res.status });
+  return data;
+}
+
+let toastTimer = 0;
+function toast(message) {
+  const el = $('toast');
+  el.textContent = message;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 3800);
+}
+
+function fmtDist(km) {
+  if (km < 1) return `${Math.round(km * 1000)} m`;
+  if (km < 10) return `${km.toFixed(1).replace('.', ',')} km`;
+  return `${number.format(Math.round(km))} km`;
+}
+
+function fmtDuration(seconds) {
+  const total = Math.round(seconds);
+  if (total < 60) return `${total} s`;
+  return `${Math.floor(total / 60)} min ${String(total % 60).padStart(2, '0')} s`;
+}
+
+const fmtPoints = (points) => `${number.format(points)} ${points > 1 ? 'pts' : 'pt'}`;
+
+const fmtDate = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+// Palier de couleur d'un score de pin, de 4 (dans le mille) à 1 (loin).
+const tier = (points) => (points >= 95 ? 4 : points >= 75 ? 3 : points >= 40 ? 2 : 1);
+// Un bonus compte double : son palier se lit sur le score avant doublement.
+const tierOf = (item) => tier(item.points / item.multiplier);
+const SQUARES = { 4: '🟩', 3: '🟨', 2: '🟧', 1: '🟥' };
+
+const ordinal = (n) => (n === 1 ? '1er' : `${n}e`);
+
+// ---- Carte ----------------------------------------------------------------
+
+// Style de la carte de jeu : terres, eau, routes et frontières, sans aucun
+// nom. Les tuiles viennent du cache du serveur (/tiles), au schéma OpenMapTiles.
+function gameStyle() {
+  const width = (...stops) => ['interpolate', ['exponential', 1.5], ['zoom'], ...stops];
+  const isLine = ['==', ['geometry-type'], 'LineString'];
+  const classIn = (...names) => ['in', ['get', 'class'], ['literal', names]];
+  const fill = (id, layer, filter, color, extra = {}) => ({
+    id, type: 'fill', source: 'omt', 'source-layer': layer, ...(filter ? { filter } : {}), paint: { 'fill-color': color }, ...extra,
+  });
+  const line = (id, layer, filter, color, lineWidth, extra = {}, dash = null) => ({
+    id, type: 'line', source: 'omt', 'source-layer': layer, filter,
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': color, 'line-width': lineWidth, ...(dash ? { 'line-dasharray': dash } : {}) },
+    ...extra,
+  });
+  const landBorder = (level) => ['all', ['==', ['get', 'admin_level'], level], ['!=', ['get', 'maritime'], 1]];
+  const roads = (...names) => ['all', isLine, classIn(...names)];
+
+  // Les couleurs que la légende reprend sont définies une seule fois, dans
+  // la feuille de style : la carte et sa légende ne peuvent pas diverger.
+  const css = getComputedStyle(document.documentElement);
+  const token = (name) => css.getPropertyValue(name).trim();
+  const urban = token('--carte-urbain');
+  const axis = token('--carte-axe');
+  const axisEdge = token('--carte-axe-bord');
+  const border = token('--carte-frontiere');
+
+  // Palette douce : terres claires, eau bleu pâle, agglomérations en beige,
+  // grands axes en ambre, frontières en gris ardoise. Aucune couleur vive ne
+  // dispute l'œil aux punaises.
+  return {
+    version: 8,
+    sources: {
+      omt: { type: 'vector', tiles: [`${location.origin}/tiles/{z}/{x}/{y}.pbf`], minzoom: 0, maxzoom: 14, attribution: app.attribution },
+    },
+    layers: [
+      { id: 'fond', type: 'background', paint: { 'background-color': '#f6f4ef' } },
+      fill('glace', 'landcover', classIn('ice'), '#ffffff'),
+      fill('herbe', 'landcover', classIn('grass'), '#ebf1e1'),
+      fill('foret', 'landcover', classIn('wood'), '#deead3'),
+      fill('sable', 'landcover', classIn('sand'), '#f4edd6'),
+      fill('parc', 'park', null, '#d6e7c8', { paint: { 'fill-color': '#d6e7c8', 'fill-opacity': 0.5 } }),
+      // Aires urbaines, visibles dès le zoom 4 où elles forment des taches.
+      fill('aires-urbaines', 'landuse', classIn('residential'), urban, { minzoom: 4 }),
+      fill('eau', 'water', null, '#bddcec'),
+      line('cours-eau', 'waterway', isLine, '#bddcec', width(8, 0.6, 14, 2.5), { minzoom: 7 }),
+      fill('batiments', 'building', null, '#d5c9b8', { minzoom: 14 }),
+      line('rues', 'transportation', roads('minor', 'service', 'track', 'path'), '#ffffff', width(12, 0.6, 18, 10), { minzoom: 12 }),
+      line('routes-bord', 'transportation', roads('secondary', 'tertiary'), '#d2ccc0', width(9, 1, 12, 2.6, 18, 14), { minzoom: 9 }),
+      line('routes', 'transportation', roads('secondary', 'tertiary'), '#ffffff', width(9, 0.5, 12, 1.8, 18, 12), { minzoom: 9 }),
+      line('nationales-bord', 'transportation', roads('primary'), '#dcc78f', width(7, 1.2, 12, 3.2, 18, 15), { minzoom: 7 }),
+      line('nationales', 'transportation', roads('primary'), '#f8e7b4', width(7, 0.6, 12, 2.2, 18, 12), { minzoom: 7 }),
+      line('rail', 'transportation', roads('rail'), '#bcb7ad', width(9, 0.5, 16, 1.6), { minzoom: 9 }, [4, 3]),
+      // Grands axes : autoroutes et voies rapides, dès le zoom 4.
+      line('axes-bord', 'transportation', roads('motorway', 'trunk'), axisEdge, width(4, 1.3, 8, 2.8, 12, 5, 18, 22), { minzoom: 4 }),
+      line('axes', 'transportation', roads('motorway', 'trunk'), axis, width(4, 0.7, 8, 1.7, 12, 3.4, 18, 18), { minzoom: 4 }),
+      line('regions', 'boundary', landBorder(4), '#b3bac3', 0.8, { minzoom: 3 }, [3, 2]),
+      line('pays', 'boundary', landBorder(2), border, width(0, 0.7, 6, 1.4, 12, 2.2)),
+    ],
+  };
+}
+
+// Les couches de frontières, masquées pendant les lieux bonus.
+const BORDER_LAYERS = ['regions', 'pays'];
+
+function setBorders(visible) {
+  for (const id of BORDER_LAYERS) app.map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
+}
+
+// La légende suit la carte : pas de frontière pendant un bonus, et la zone
+// du score plein seulement une fois la réponse validée.
+function setLegend({ borders, zone }) {
+  $('legend').classList.toggle('no-borders', !borders);
+  $('legend').classList.toggle('with-zone', zone);
+}
+
+const EMPTY_LINES = { type: 'FeatureCollection', features: [] };
+
+// Cercle de rayon radiusKm autour d'un point, en suivant la courbure de la
+// Terre : sur une carte Mercator, un cercle de 500 km n'a pas la même taille
+// à l'équateur et en Norvège.
+function circleRing([lng, lat], radiusKm, steps = 72) {
+  const rad = Math.PI / 180;
+  const angular = radiusKm / 6371.0088;
+  const lat1 = lat * rad;
+  const ring = [];
+  for (let i = 0; i <= steps; i++) {
+    const bearing = (i / steps) * 2 * Math.PI;
+    const lat2 = Math.asin(Math.sin(lat1) * Math.cos(angular) + Math.cos(lat1) * Math.sin(angular) * Math.cos(bearing));
+    const dLng = Math.atan2(Math.sin(bearing) * Math.sin(angular) * Math.cos(lat1), Math.cos(angular) - Math.sin(lat1) * Math.sin(lat2));
+    ring.push([lng + dLng / rad, lat2 / rad]);
+  }
+  return ring;
+}
+
+// Ovale orienté autour d'un point, pour un lieu étendu. Mêmes constantes
+// que le calcul du score côté serveur : la zone dessinée est la zone notée.
+function ovalRing([lng, lat], { aKm, bKm, rotDeg }, steps = 96) {
+  const kx = 111.32 * Math.cos((lat * Math.PI) / 180);
+  const cos = Math.cos((rotDeg * Math.PI) / 180);
+  const sin = Math.sin((rotDeg * Math.PI) / 180);
+  const ring = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = (i / steps) * 2 * Math.PI;
+    const u = aKm * Math.cos(t);
+    const v = bKm * Math.sin(t);
+    ring.push([lng + (u * cos - v * sin) / kx, lat + (u * sin + v * cos) / 110.574]);
+  }
+  return ring;
+}
+
+const zoneRing = (center, zone) => (zone.aKm === zone.bKm ? circleRing(center, zone.aKm) : ovalRing(center, zone));
+
+// Vue du monde entier. MapLibre compte ses zooms sur des tuiles de 512 px.
+const worldView = () => ({ center: [10, 25], zoom: window.innerWidth < 640 ? 0.3 : 1.2 });
+const resetView = (map) => map.jumpTo(worldView());
+
+function makeMap(elementId, style) {
+  const map = new maplibregl.Map({
+    container: elementId,
+    style,
+    ...worldView(),
+    minZoom: 0,
+    maxZoom: 18,
+    dragRotate: false,
+    pitchWithRotate: false,
+    touchPitch: false,
+    attributionControl: { compact: true },
+  });
+  // La carte reste à plat, nord en haut : pas de rotation au clavier ni au pincement.
+  map.touchZoomRotate.disableRotation();
+  map.keyboard.disableRotation();
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
+  // Les crédits de la carte démarrent repliés derrière leur bouton "i" :
+  // dépliés, ils mangent une ligne entière sur un téléphone.
+  // MapLibre les déplie lui-même à l'arrivée des premières données : on
+  // guette ce moment, on replie une fois, puis on cesse d'écouter.
+  const foldCredits = () => {
+    const credits = map.getContainer().querySelector('.maplibregl-ctrl-attrib');
+    if (!credits?.classList.contains('maplibregl-compact-show')) return;
+    credits.removeAttribute('open');
+    credits.classList.remove('maplibregl-compact-show');
+    map.off('sourcedata', foldCredits);
+  };
+  map.on('sourcedata', foldCredits);
+  return map;
+}
+
+function addPin(map, store, lngLat, kind, label = '', draggable = false) {
+  const element = h('div', { class: `pin-icon ${draggable ? 'draggable' : 'static'}` },
+    h('div', { class: `pin-shape ${kind}` }, h('span', { text: label })));
+  const marker = new maplibregl.Marker({ element, anchor: 'bottom', draggable }).setLngLat(lngLat).addTo(map);
+  store.push(marker);
+  return marker;
+}
+
+function clearPins(store) {
+  for (const marker of store) marker.remove();
+  store.length = 0;
+}
+
+// Géométrie d'une réponse : les deux points, le trait qui les relie et le
+// cadre qui les contient. Calcul pur, utilisable avant que la carte existe.
+function pairOf(item, label = '') {
+  // Pas de réponse quand le temps s'est écoulé sans punaise : seuls le lieu
+  // et sa zone sont alors dessinés.
+  const guess = item.guess ? [item.guess.lng, item.guess.lat] : null;
+  // Ramène la cible sur la copie du monde la plus proche de la réponse,
+  // sinon un trait Tokyo-Hawaï ferait le tour par l'Europe.
+  let lng = item.target.lng;
+  while (guess && lng - guess[0] > 180) lng -= 360;
+  while (guess && lng - guess[0] < -180) lng += 360;
+  const target = [lng, item.target.lat];
+  // Zone du score plein : tout point posé dedans vaut le maximum. Un cercle
+  // pour un lieu ponctuel, un ovale calé sur le contour pour un lieu étendu.
+  // Quand le serveur envoie le contour réel du lieu, c'est lui qu'on trace,
+  // décalé sur la même copie du monde que la cible.
+  const shift = lng - item.target.lng;
+  const rings = item.zone.rings
+    ? item.zone.rings.map((points) => points.map(([x, y]) => [x + shift, y]))
+    : [zoneRing(target, item.zone)];
+  const lngs = [...(guess ? [guess[0]] : []), ...rings.flatMap((ring) => ring.map((p) => p[0]))];
+  const lats = [...(guess ? [guess[1]] : []), ...rings.flatMap((ring) => ring.map((p) => p[1]))];
+  return {
+    guess,
+    target,
+    label,
+    feature: guess
+      ? { type: 'Feature', geometry: { type: 'LineString', coordinates: [guess, target] }, properties: {} }
+      : null,
+    zone: { type: 'Feature', geometry: { type: 'MultiPolygon', coordinates: rings.map((ring) => [ring]) }, properties: {} },
+    // Le cadre contient la réponse et toute la zone, pas seulement son centre.
+    bounds: [
+      [Math.min(...lngs), Math.max(-85, Math.min(...lats))],
+      [Math.max(...lngs), Math.min(85, Math.max(...lats))],
+    ],
+  };
+}
+
+// Remplace tout ce qui est dessiné sur la carte de jeu par ces réponses.
+function drawPairs(pairs) {
+  clearPins(app.markers);
+  for (const pair of pairs) {
+    if (pair.guess) addPin(app.map, app.markers, pair.guess, 'guess', pair.label);
+    addPin(app.map, app.markers, pair.target, 'target', pair.label);
+  }
+  const collection = (features) => ({ type: 'FeatureCollection', features });
+  app.map.getSource('traits').setData(collection(pairs.map((p) => p.feature).filter(Boolean)));
+  app.map.getSource('zones').setData(collection(pairs.map((p) => p.zone)));
+}
+
+// Diffère une action jusqu'à ce que la carte soit prête. Le texte de la page
+// n'attend jamais la carte : un onglet en arrière-plan ne la charge pas.
+const onMap = (action) => app.mapReady.then(action);
+
+const MAX_REVEAL_ZOOM = { monde: 5.5, pays: 9.5, ville: 15 };
+
+function focusPair(bounds, precision) {
+  const size = app.map.getContainer().getBoundingClientRect();
+  // Une marge plus grande que la moitié de la carte ferait échouer le cadrage.
+  const padding = Math.max(20, Math.min(70, size.width / 5, size.height / 5));
+  app.map.fitBounds(bounds, { padding, maxZoom: MAX_REVEAL_ZOOM[precision] ?? 5.5, duration: 700 });
+}
+
+// ---- Partie ---------------------------------------------------------------
+
+// Crée la carte au premier appel. mapReady se résout dès que le style est
+// chargé, sans attendre le téléchargement des tuiles.
+function ensureGameMap() {
+  if (!app.map) {
+    app.map = makeMap('map', gameStyle());
+    app.mapReady = new Promise((resolve) => {
+      app.map.once('style.load', () => {
+        const zoneColor = getComputedStyle(document.documentElement).getPropertyValue('--carte-zone').trim();
+        app.map.addSource('zones', { type: 'geojson', data: EMPTY_LINES });
+        app.map.addLayer({ id: 'zones-fond', type: 'fill', source: 'zones', paint: { 'fill-color': zoneColor, 'fill-opacity': 0.16 } });
+        app.map.addLayer({ id: 'zones-bord', type: 'line', source: 'zones', paint: { 'line-color': zoneColor, 'line-width': 1.5 } });
+        app.map.addSource('traits', { type: 'geojson', data: EMPTY_LINES });
+        app.map.addLayer({
+          id: 'traits',
+          type: 'line',
+          source: 'traits',
+          paint: { 'line-color': '#1d2330', 'line-width': 2, 'line-dasharray': [2, 2], 'line-opacity': 0.75 },
+        });
+        resolve();
+      });
+    });
+    app.map.on('click', (e) => {
+      if (app.phase !== 'guess' || app.busy) return;
+      if (app.draft) app.draft.setLngLat(e.lngLat);
+      else app.draft = addPin(app.map, app.markers, e.lngLat, 'draft', '', true);
+      $('primary').disabled = false;
+      $('status').textContent = 'Déplace la punaise si besoin, puis valide.';
+    });
+  }
+  return app.mapReady;
+}
+
+// Un tiret par lieu, comme un marquage au sol. Les 3 derniers sont les bonus.
+function renderDots() {
+  const { daily } = app;
+  $('dots').replaceChildren(...Array.from({ length: daily.total }, (_, i) => {
+    const done = daily.done[i];
+    const classes = [
+      i >= daily.mainCount ? 'bonus' : '',
+      i === daily.mainCount ? 'first-bonus' : '',
+      done ? `s${tierOf(done)}` : i === daily.done.length && !daily.finished ? 'now' : '',
+    ];
+    return h('li', { class: classes.filter(Boolean).join(' ') });
+  }));
+  $('running').textContent = fmtPoints(daily.score);
+}
+
+// ---- Vitesse --------------------------------------------------------------
+
+let speedTimer = 0;
+
+// Part du score gardée après seconds secondes. Même règle que le serveur,
+// qui en envoie les paramètres : c'est lui qui chronomètre et qui note.
+function speedFactor(seconds) {
+  const { graceSeconds, floorSeconds, floor } = app.daily.speed;
+  if (seconds <= graceSeconds) return 1;
+  if (seconds >= floorSeconds) return floor;
+  return 1 - (1 - floor) * ((seconds - graceSeconds) / (floorSeconds - graceSeconds));
+}
+
+// La barre montre le temps qui reste : pleine au départ, vide à la limite.
+// Les cinq dernières secondes passent en gras.
+function paintGauge(seconds) {
+  const { limitSeconds } = app.daily.speed;
+  const left = Math.max(0, limitSeconds - seconds);
+  $('speedBar').style.width = `${(left / limitSeconds) * 100}%`;
+  $('speedLabel').classList.toggle('late', left <= 5);
+  return left;
+}
+
+function paintSpeed(seconds) {
+  const left = paintGauge(seconds);
+  $('speedLabel').textContent = `Vitesse ${Math.round(speedFactor(seconds) * 100)} %, reste ${Math.ceil(left)} s`;
+}
+
+function stopSpeedGauge() {
+  clearInterval(speedTimer);
+  speedTimer = 0;
+}
+
+// elapsed : secondes déjà passées sur ce lieu, non nul après un rechargement.
+// À la limite, la réponse part toute seule : la punaise posée si elle
+// existe, sinon rien, et le lieu vaut zéro.
+function startSpeedGauge(elapsed) {
+  stopSpeedGauge();
+  const start = performance.now() - elapsed * 1000;
+  // Rend vrai tant qu'il reste du temps.
+  const tick = () => {
+    const seconds = (performance.now() - start) / 1000;
+    paintSpeed(seconds);
+    if (seconds < app.daily.speed.limitSeconds) return true;
+    stopSpeedGauge();
+    submitGuess({ timeUp: true });
+    return false;
+  };
+  if (tick()) speedTimer = setInterval(tick, 250);
+}
+
+const PRECISION_NOTE = {
+  pays: 'Vise à la ville près.',
+  ville: 'Vise à la rue près. Zoome au maximum.',
+};
+
+function renderPrompt() {
+  const { daily } = app;
+  const pin = daily.current;
+  app.phase = 'guess';
+  app.draft = null;
+  onMap(() => {
+    drawPairs([]);
+    // Un bonus se joue sur une carte sans aucune frontière.
+    setBorders(!pin.bonus);
+    app.map.cooperativeGestures.disable();
+    resetView(app.map);
+  });
+  setLegend({ borders: !pin.bonus, zone: false });
+  $('speed').hidden = false;
+  $('placeInfo').hidden = true;
+  startSpeedGauge(pin.elapsedSeconds ?? 0);
+
+  $('sign').classList.toggle('bonus', pin.bonus);
+  $('counter').textContent = pin.bonus
+    ? `Bonus ${pin.idx - daily.mainCount + 1} sur ${daily.total - daily.mainCount}, sans frontières, compte double`
+    : `Lieu ${pin.idx + 1} sur ${daily.mainCount}`;
+  $('category').textContent = pin.categoryLabel;
+  $('placeTitle').textContent = pin.title;
+  $('placeSub').textContent = pin.subtitle || '';
+  const hint = [pin.hint, PRECISION_NOTE[pin.precision]].filter(Boolean).join(' ');
+  $('placeHint').textContent = hint;
+  $('placeHint').hidden = !hint;
+  renderDots();
+
+  $('status').textContent = 'Touche la carte pour poser ta punaise.';
+  $('primary').textContent = 'Valider';
+  $('primary').disabled = true;
+}
+
+function renderReveal(item) {
+  const { daily } = app;
+  app.phase = 'reveal';
+  app.draft = null;
+  const pair = pairOf(item);
+  onMap(() => {
+    drawPairs([pair]);
+    // Les frontières reviennent à la révélation, pour situer l'erreur.
+    setBorders(true);
+    focusPair(pair.bounds, item.precision);
+  });
+  setLegend({ borders: true, zone: true });
+  renderDots();
+
+  // La jauge s'arrête sur la vitesse retenue par le serveur.
+  stopSpeedGauge();
+  const slow = !item.missed && item.speedPct != null && item.speedPct < 100;
+  paintGauge(item.seconds);
+  $('speedLabel').textContent = item.missed ? 'Temps écoulé, aucune punaise posée'
+    : item.speedPct == null ? ''
+      : slow ? `Vitesse ${item.speedPct} %, réponse en ${fmtDuration(item.seconds)}`
+        : `Score plein, réponse en ${fmtDuration(item.seconds)}`;
+
+  // Quelques lignes sur le lieu, tirées de Wikipédia. Elles prennent la
+  // place de la jauge, qui n'a plus rien à mesurer.
+  const { info } = item;
+  $('speed').hidden = Boolean(info);
+  $('placeInfo').hidden = !info;
+  if (info) {
+    $('placeInfo').replaceChildren(
+      `${info.text} `,
+      h('a', { href: info.url, target: '_blank', rel: 'noopener', text: 'Lire sur Wikipédia' }),
+    );
+  }
+
+  $('status').replaceChildren(
+    h('b', { class: `s${tierOf(item)}`, text: fmtPoints(item.points) }),
+    item.missed
+      ? ', temps écoulé'
+      : ` à ${fmtDist(item.distKm)}${slow ? `, vitesse ${item.speedPct} %` : ''}${item.bonus ? ', doublés' : ''}`,
+  );
+  $('primary').textContent = daily.finished ? 'Voir le résultat' : 'Suivant';
+  $('primary').disabled = false;
+}
+
+// timeUp : le temps est écoulé. La réponse part avec la punaise posée, ou
+// sans position si le joueur n'en a pas posé.
+async function submitGuess({ timeUp = false } = {}) {
+  if (app.busy || app.phase !== 'guess' || (!app.draft && !timeUp)) return;
+  app.busy = true;
+  stopSpeedGauge();
+  $('primary').disabled = true;
+  // wrap() ramène la longitude entre -180 et 180 si la carte a été déroulée.
+  const pos = app.draft ? app.draft.getLngLat().wrap() : null;
+  try {
+    app.daily = await api('/api/guess', {
+      method: 'POST',
+      body: { date: app.daily.date, idx: app.daily.done.length, ...(pos ? { lat: pos.lat, lng: pos.lng } : {}) },
+    });
+    renderReveal(app.daily.done.at(-1));
+  } catch (err) {
+    toast(err.message);
+    // Après un envoi raté, la partie se recharge sur l'état du serveur :
+    // c'est lui qui tient le chrono.
+    app.busy = false;
+    await loadDaily().catch(() => {});
+  } finally {
+    app.busy = false;
+  }
+}
+
+async function onPrimary() {
+  if (app.phase === 'guess') return submitGuess();
+  if (app.phase !== 'reveal' || app.busy) return undefined;
+  if (app.daily.finished) return renderFinished();
+  // Demander l'état ouvre le pin suivant et démarre son chrono côté serveur.
+  app.busy = true;
+  $('primary').disabled = true;
+  try {
+    await loadDaily();
+  } catch (err) {
+    toast(err.message);
+    $('primary').disabled = false;
+  } finally {
+    app.busy = false;
+  }
+  return undefined;
+}
+
+function renderFinished() {
+  const { daily } = app;
+  app.phase = 'finished';
+  stopSpeedGauge();
+  $('game').classList.add('finished');
+  $('hero').hidden = false;
+  $('recap').hidden = false;
+
+  $('heroLabel').textContent = daily.practice
+    ? 'Partie d\'essai, hors classement'
+    : `Piùnaise n°${daily.number}, ${fmtDate(daily.date)}`;
+  $('heroScore').textContent = number.format(daily.score);
+  $('heroMax').textContent = ` / ${number.format(daily.maxScore)}`;
+  $('heroMeta').textContent = `Terminée en ${fmtDuration(daily.seconds)}`;
+  // Une partie d'essai ne se partage pas et n'a pas de rang.
+  $('shareBtn').hidden = daily.practice;
+  $('heroBoard').hidden = daily.practice;
+  $('backBtn').hidden = !daily.practice;
+  if (!daily.practice) {
+    api('/api/leaderboard?scope=day').then((board) => {
+      const mine = board.rows.find((r) => r.me);
+      if (mine) $('heroMeta').textContent = `Terminée en ${fmtDuration(daily.seconds)}, ${ordinal(mine.rank)} sur ${board.rows.length} aujourd'hui`;
+    }).catch(() => {});
+  }
+
+  const pairs = daily.done.map((item, i) => pairOf(item, String(i + 1)));
+  $('recap').replaceChildren(...daily.done.map((item, i) => h('li', {
+    class: item.bonus ? 'bonus' : '',
+    onclick: () => {
+      focusPair(pairs[i].bounds, item.precision);
+      $('map').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    },
+  },
+  h('span', { class: 't' },
+    h('b', { text: `${i + 1}. ${item.title}` }),
+    h('small', { text: [
+      item.bonus ? 'Bonus' : null,
+      item.categoryLabel,
+      item.subtitle,
+      !item.missed && item.speedPct != null && item.speedPct < 100 ? `vitesse ${item.speedPct} %` : null,
+    ].filter(Boolean).join(', ') })),
+  h('span', { class: 'd', text: item.missed ? 'Temps écoulé' : fmtDist(item.distKm) }),
+  h('span', { class: 'pts', text: fmtPoints(item.points) }))));
+
+  // La carte change de taille en passant en mode résultat.
+  onMap(() => {
+    app.map.resize();
+    setBorders(true);
+    drawPairs(pairs);
+    resetView(app.map);
+    // L'écran de fin défile : la molette et le doigt font défiler la page,
+    // et la carte se zoome avec Ctrl + molette ou deux doigts.
+    app.map.cooperativeGestures.enable();
+  });
+  setLegend({ borders: true, zone: true });
+  app.nextAt = Date.now() + daily.nextInSeconds * 1000;
+  tickCountdown();
+}
+
+function tickCountdown() {
+  if (app.phase !== 'finished') return;
+  const left = Math.max(0, Math.round((app.nextAt - Date.now()) / 1000));
+  if (left === 0) {
+    // Minuit passé : la nouvelle daily prend la place, même en partie d'essai.
+    app.practiceKey = null;
+    loadDaily().catch(() => {});
+    return;
+  }
+  const part = (n) => String(n).padStart(2, '0');
+  $('countdown').textContent = `Prochaine daily dans ${part(Math.floor(left / 3600))}:${part(Math.floor((left % 3600) / 60))}:${part(left % 60)}`;
+}
+
+// Affiche l'état reçu du serveur : la question en cours ou l'écran de fin.
+function showState(state) {
+  app.daily = state;
+  $('dailyNumber').textContent = state.practice ? 'essai' : `n°${state.number}`;
+  $('game').classList.remove('finished');
+  $('hero').hidden = true;
+  $('recap').hidden = true;
+  ensureGameMap();
+  onMap(() => app.map.resize());
+  if (state.finished) renderFinished();
+  else renderPrompt();
+}
+
+// Recharge la partie en cours : la partie d'essai ouverte, sinon la daily.
+async function loadDaily() {
+  const query = app.practiceKey ? `?partie=${encodeURIComponent(app.practiceKey)}` : '';
+  showState(await api(`/api/daily${query}`));
+}
+
+// Lance une partie d'essai : 10 nouveaux lieux, hors classement.
+async function startPractice() {
+  try {
+    const state = await api('/api/practice', { method: 'POST', body: {} });
+    app.practiceKey = state.date;
+    showState(state);
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function backToDaily() {
+  app.practiceKey = null;
+  await loadDaily().catch((err) => toast(err.message));
+}
+
+async function copyResult() {
+  const { daily } = app;
+  const text = [
+    `Piùnaise n°${daily.number}, ${daily.score}/${daily.maxScore}`,
+    // Les 10 lieux, puis les 3 bonus après un espace.
+    [daily.done.slice(0, daily.mainCount), daily.done.slice(daily.mainCount)]
+      .map((group) => group.map((item) => SQUARES[tierOf(item)]).join(''))
+      .join(' ')
+      .trim(),
+    location.origin,
+  ].join('\n');
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Résultat copié.');
+  } catch {
+    // Presse-papiers moderne refusé (page en HTTP hors localhost) : on passe
+    // par une zone de texte temporaire.
+    const area = h('textarea', { style: 'position:fixed;opacity:0' });
+    area.value = text;
+    document.body.append(area);
+    area.select();
+    const copied = document.execCommand('copy');
+    area.remove();
+    toast(copied ? 'Résultat copié.' : 'Copie impossible sur ce navigateur.');
+  }
+}
+
+// ---- Classement -----------------------------------------------------------
+
+const BOARD_COLUMNS = {
+  day: [['Score', (r) => number.format(r.score), true], ['Temps', (r) => fmtDuration(r.seconds)]],
+  week: [['Total', (r) => number.format(r.total), true], ['Parties', (r) => r.games], ['Moyenne', (r) => number.format(r.average)]],
+  all: [
+    ['Total', (r) => number.format(r.total), true], ['Parties', (r) => r.games], ['Moyenne', (r) => number.format(r.average)],
+    ['Record', (r) => number.format(r.best)], ['Série', (r) => (r.streak ? `${r.streak} j` : '–')],
+  ],
+};
+const BOARD_EMPTY = {
+  day: 'Personne n\'a encore terminé la daily du jour.',
+  week: 'Aucune partie terminée ces 7 derniers jours.',
+  all: 'Aucune partie terminée pour l\'instant.',
+};
+
+async function loadBoard(scope) {
+  app.boardScope = scope;
+  for (const tab of document.querySelectorAll('.tab')) tab.setAttribute('aria-selected', String(tab.dataset.scope === scope));
+  const host = $('board');
+  let board;
+  try {
+    board = await api(`/api/leaderboard?scope=${scope}`);
+  } catch (err) {
+    host.replaceChildren(h('p', { class: 'empty', text: err.message }));
+    return;
+  }
+  if (board.rows.length === 0) {
+    host.replaceChildren(h('p', { class: 'empty', text: BOARD_EMPTY[scope] }));
+    return;
+  }
+  const columns = BOARD_COLUMNS[scope];
+  const head = h('tr', {}, h('th', { text: '#' }), h('th', { class: 'left', text: 'Joueur' }), ...columns.map(([label]) => h('th', { text: label })));
+  const body = board.rows.map((row) => h('tr', { class: row.me ? 'me' : '' },
+    h('td', { text: String(row.rank) }),
+    h('td', { class: 'left who' }, row.pseudo, row.kind === 'guest' ? h('span', { class: 'guest', text: 'invité' }) : null),
+    ...columns.map(([, value, main]) => h('td', { class: main ? 'main' : '', text: String(value(row)) }))));
+  host.replaceChildren(
+    h('table', {}, h('thead', {}, head), h('tbody', {}, ...body)),
+    h('p', { class: 'note', text: 'À score égal, le plus rapide passe devant.' }),
+  );
+}
+
+function openBoard() {
+  $('boardDialog').showModal();
+  loadBoard(app.boardScope);
+}
+
+// ---- Compte ---------------------------------------------------------------
+
+function renderAccountChip() {
+  const chip = $('openAccount');
+  chip.hidden = !app.me;
+  if (app.me) chip.textContent = app.me.pseudo;
+}
+
+function openAccount() {
+  const { me } = app;
+  $('accountKind').textContent = me.kind === 'google' ? 'Connecté avec Google.' : 'Invité, sans compte. Ta progression est liée à ce navigateur.';
+  $('renameInput').value = me.pseudo;
+  $('linkGoogle').hidden = !(me.kind === 'guest' && app.googleEnabled);
+  $('adminLink').hidden = !me.isAdmin;
+  $('logoutNote').hidden = me.kind !== 'guest';
+  $('accountDialog').showModal();
+}
+
+async function onRename(event) {
+  event.preventDefault();
+  try {
+    app.me = (await api('/api/pseudo', { method: 'POST', body: { pseudo: $('renameInput').value } })).user;
+    renderAccountChip();
+    $('accountDialog').close();
+    toast('Pseudo changé.');
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function onLogout() {
+  await api('/api/logout', { method: 'POST', body: {} }).catch(() => {});
+  location.href = '/';
+}
+
+async function onGuest(event) {
+  event.preventDefault();
+  try {
+    app.me = (await api('/api/guest', { method: 'POST', body: { pseudo: $('pseudoInput').value } })).user;
+    await showGame();
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function onDevLogin(event) {
+  event.preventDefault();
+  try {
+    await api('/api/dev-login', { method: 'POST', body: { email: $('devEmail').value } });
+    location.reload();
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+// ---- Admin ----------------------------------------------------------------
+
+const coordText = (lngLat) => `${lngLat.lat.toFixed(5).replace('.', ',')} ; ${lngLat.lng.toFixed(5).replace('.', ',')}`;
+
+function showAdminCoords() {
+  const pos = app.admin.draft.getLngLat().wrap();
+  $('pinCoords').textContent = `Pin posé en ${coordText(pos)}. Clique ailleurs ou fais-le glisser pour corriger.`;
+}
+
+function setAdminDraft(lngLat) {
+  const { admin } = app;
+  if (admin.draft) {
+    admin.draft.setLngLat(lngLat);
+  } else {
+    admin.draft = addPin(admin.map, [], lngLat, 'draft', '', true);
+    admin.draft.on('dragend', showAdminCoords);
+  }
+  showAdminCoords();
+}
+
+function resetPinForm() {
+  const { admin } = app;
+  admin.editing = null;
+  if (admin.draft) admin.draft.remove();
+  admin.draft = null;
+  $('pinForm').reset();
+  $('pinCategory').value = 'perso';
+  $('pinPrecision').value = 'monde';
+  $('pinFormTitle').textContent = 'Nouveau pin perso';
+  $('pinCoords').textContent = 'Clique sur la carte pour poser le pin.';
+  $('pinCancel').hidden = true;
+}
+
+function editPin(pin) {
+  const { admin } = app;
+  admin.editing = pin.id;
+  $('pinFormTitle').textContent = 'Modifier le pin';
+  $('pinTitle').value = pin.title;
+  $('pinSubtitle').value = pin.subtitle || '';
+  $('pinHint').value = pin.hint || '';
+  $('pinCategory').value = pin.category;
+  $('pinPrecision').value = pin.precision;
+  $('pinActive').checked = pin.active;
+  $('pinCancel').hidden = false;
+  const lngLat = new maplibregl.LngLat(pin.lng, pin.lat);
+  setAdminDraft(lngLat);
+  admin.map.jumpTo({ center: lngLat, zoom: Math.max(admin.map.getZoom(), pin.precision === 'ville' ? 14 : 7) });
+  $('pinForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+async function deletePin(pin) {
+  try {
+    const { outcome } = await api(`/api/admin/pins/${pin.id}`, { method: 'DELETE' });
+    toast(outcome === 'deleted' ? 'Pin supprimé.' : 'Pin désactivé. Il a déjà été joué, son historique est gardé.');
+    if (app.admin.editing === pin.id) resetPinForm();
+    await loadAdmin();
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function loadAdmin() {
+  const { admin } = app;
+  const data = await api('/api/admin/pins');
+  admin.data = data;
+  const label = (list, key) => list.find((x) => x.key === key)?.label ?? key;
+
+  const catalogTotal = data.catalog.reduce((sum, c) => sum + c.count, 0);
+  const count = (n, one, many) => `${number.format(n)} ${n > 1 ? many : one}`;
+  $('adminCounts').textContent = [
+    `${count(catalogTotal, 'lieu', 'lieux')} au catalogue`,
+    count(data.pins.length, 'pin perso', 'pins perso'),
+    count(data.counts.players, 'joueur', 'joueurs'),
+    count(data.counts.games, 'partie terminée', 'parties terminées'),
+    `cache de tuiles ${(data.tileCacheBytes / 1048576).toFixed(1).replace('.', ',')} Mo`,
+  ].join(', ') + '.';
+
+  if ($('pinCategory').options.length === 0) {
+    $('pinCategory').replaceChildren(...data.categories.map((c) => h('option', { value: c.key, text: c.label })));
+    $('pinPrecision').replaceChildren(...data.precisions.map((p) => h('option', { value: p.key, text: p.label })));
+    $('pinCategory').value = 'perso';
+  }
+
+  clearPins(admin.markers);
+  for (const pin of data.pins) addPin(admin.map, admin.markers, [pin.lng, pin.lat], pin.active ? 'guess' : 'target');
+
+  $('pinList').replaceChildren(...data.pins.map((pin) => h('li', { class: pin.active ? '' : 'off' },
+    h('b', { text: pin.title }),
+    h('span', { class: 'meta', text: [
+      label(data.categories, pin.category),
+      `précision ${label(data.precisions, pin.precision).toLowerCase()}`,
+      pin.uses ? `sorti ${pin.uses} fois, dernier le ${pin.lastUsedOn}` : 'jamais sorti',
+      pin.active ? null : 'inactif',
+    ].filter(Boolean).join(', ') }),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn outline', type: 'button', text: 'Modifier', onclick: () => editPin(pin) }),
+      h('button', { class: 'btn ghost', type: 'button', text: pin.uses ? 'Désactiver' : 'Supprimer', onclick: () => deletePin(pin) })))));
+  if (data.pins.length === 0) $('pinList').replaceChildren(h('li', { class: 'meta', text: 'Aucun pin perso pour l\'instant.' }));
+}
+
+async function onPinSave(event) {
+  event.preventDefault();
+  const { admin } = app;
+  if (!admin.draft) {
+    toast('Clique d\'abord sur la carte pour poser le pin.');
+    return;
+  }
+  const pos = admin.draft.getLngLat().wrap();
+  const body = {
+    title: $('pinTitle').value,
+    subtitle: $('pinSubtitle').value,
+    hint: $('pinHint').value,
+    category: $('pinCategory').value,
+    precision: $('pinPrecision').value,
+    active: $('pinActive').checked,
+    lat: pos.lat,
+    lng: pos.lng,
+  };
+  try {
+    if (admin.editing) await api(`/api/admin/pins/${admin.editing}`, { method: 'PUT', body });
+    else await api('/api/admin/pins', { method: 'POST', body });
+    toast(admin.editing ? 'Pin modifié.' : 'Pin ajouté. Il sortira dans une prochaine daily.');
+    resetPinForm();
+    await loadAdmin();
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function showAdmin() {
+  const { admin } = app;
+  show('admin');
+  $('dailyNumber').textContent = 'admin';
+  if (!admin.map) {
+    // Carte complète avec noms de lieux, pour retrouver l'endroit à épingler.
+    admin.map = makeMap('adminMap', app.adminStyleUrl);
+    admin.map.on('click', (e) => setAdminDraft(e.lngLat));
+  }
+  admin.map.resize();
+  resetPinForm();
+  await loadAdmin();
+}
+
+// ---- Navigation -----------------------------------------------------------
+
+function show(view) {
+  for (const id of ['welcome', 'game', 'admin']) $(id).hidden = id !== view;
+}
+
+function showWelcome() {
+  show('welcome');
+  $('googleLink').hidden = !app.googleEnabled;
+  $('devForm').hidden = !app.devLogin;
+  $('pseudoInput').focus();
+}
+
+async function showGame() {
+  renderAccountChip();
+  show('game');
+  await loadDaily();
+}
+
+async function route() {
+  renderAccountChip();
+  if (location.pathname === '/admin') {
+    if (app.me?.isAdmin) return showAdmin();
+    history.replaceState(null, '', '/');
+    toast('La page admin est réservée aux comptes autorisés.');
+  }
+  if (!app.me) return showWelcome();
+  return showGame();
+}
+
+function wire() {
+  $('primary').addEventListener('click', onPrimary);
+  $('shareBtn').addEventListener('click', copyResult);
+  $('heroBoard').addEventListener('click', openBoard);
+  $('replayBtn').addEventListener('click', startPractice);
+  $('backBtn').addEventListener('click', backToDaily);
+  $('openBoard').addEventListener('click', openBoard);
+  $('openAccount').addEventListener('click', openAccount);
+  $('guestForm').addEventListener('submit', onGuest);
+  $('devForm').addEventListener('submit', onDevLogin);
+  $('renameForm').addEventListener('submit', onRename);
+  $('logoutBtn').addEventListener('click', onLogout);
+  $('pinForm').addEventListener('submit', onPinSave);
+  $('pinCancel').addEventListener('click', resetPinForm);
+  for (const tab of document.querySelectorAll('.tab')) tab.addEventListener('click', () => loadBoard(tab.dataset.scope));
+
+  for (const dialog of document.querySelectorAll('dialog')) {
+    dialog.addEventListener('click', (e) => {
+      // Un clic sur le fond (l'élément dialog lui-même) ou sur la croix ferme.
+      if (e.target === dialog || e.target.closest('[data-close]')) dialog.close();
+    });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || $('game').hidden || document.querySelector('dialog[open]')) return;
+    if (e.target.closest('input, select, textarea, button, a')) return;
+    if (!$('primary').disabled) onPrimary();
+  });
+
+  setInterval(tickCountdown, 1000);
+
+  // Retour sur l'onglet après minuit : la daily a changé.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || $('game').hidden || !app.daily || app.busy) return;
+    api('/api/me').then((me) => {
+      if (!app.daily.practice && me.today !== app.daily.date) loadDaily();
+    }).catch(() => {});
+  });
+}
+
+async function init() {
+  wire();
+  const params = new URLSearchParams(location.search);
+  if (params.has('erreur')) {
+    toast(params.get('erreur'));
+    history.replaceState(null, '', location.pathname);
+  }
+  try {
+    const me = await api('/api/me');
+    Object.assign(app, {
+      me: me.user, googleEnabled: me.googleEnabled, devLogin: me.devLogin,
+      attribution: me.attribution, adminStyleUrl: me.adminStyleUrl,
+    });
+    await route();
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+init();

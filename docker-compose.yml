@@ -1,0 +1,37 @@
+# Stack du NUC, aux conventions de /opt/stacks : un service qui écoute sur
+# 127.0.0.1, redémarré par Docker et par le conteneur autoheal. Le tunnel
+# Cloudflare déjà en place sur le NUC relie https://piunaise.app à ce port.
+#
+#   docker compose up -d --build     construit et lance
+#   docker compose logs -f           suit le journal du jeu
+#
+# Les valeurs viennent du fichier .env posé à côté de ce fichier sur le NUC
+# (modèle : .env.production.example). Il n'est jamais copié dans l'image.
+
+services:
+  piunaise:
+    build: .
+    image: piunaise:local
+    container_name: piunaise
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: "4173"
+      DATA_DIR: /app/data
+      # Le tunnel transmet l'adresse du joueur dans X-Forwarded-For.
+      TRUST_PROXY: "1"
+      # La connexion simulée ne doit jamais sortir du poste de développement.
+      DEV_LOGIN: "0"
+    ports:
+      - "127.0.0.1:4173:4173"
+    volumes:
+      # Base, sauvegardes et cache de tuiles. Le dossier appartient à
+      # l'utilisateur 1000 du NUC, le même que celui du conteneur.
+      - ./data:/app/data
+    security_opt: [no-new-privileges:true]
+    labels:
+      # Le conteneur autoheal du NUC relance le jeu s'il ne répond plus.
+      autoheal: "true"
+      # L'image est construite ici : watchtower n'a rien à mettre à jour.
+      com.centurylinklabs.watchtower.enable: "false"

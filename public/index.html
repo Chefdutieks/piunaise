@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#151515">
+  <title>Piùnaise</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/vendor/maplibre/maplibre-gl.css">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <!-- L'accent du ù est dessiné : une punaise plantée dans la lettre. -->
+    <a class="brand" href="/" aria-label="Piùnaise, accueil">
+      <span class="wordmark" aria-hidden="true">Pi<span class="wm-u">u<svg class="tack" viewBox="0 0 24 24"><path d="M10 10 21 22"/><circle cx="8.5" cy="8.5" r="7"/><circle class="shine" cx="6.2" cy="6.2" r="1.9"/></svg></span>naise</span>
+      <span class="daily-number" id="dailyNumber"></span>
+    </a>
+    <nav class="topnav">
+      <button class="navlink" id="openBoard" type="button">Classement</button>
+      <button class="navlink" id="openAccount" type="button" hidden></button>
+    </nav>
+  </header>
+
+  <main id="main">
+    <!-- Accueil : choisir un pseudo ou se connecter -->
+    <section class="welcome" id="welcome" hidden>
+      <div class="welcome-hero">
+        <p class="wordmark" aria-hidden="true">Pi<span class="wm-u">u<svg class="tack" viewBox="0 0 24 24"><path d="M10 10 21 22"/><circle cx="8.5" cy="8.5" r="7"/><circle class="shine" cx="6.2" cy="6.2" r="1.9"/></svg></span>naise</p>
+        <h1>10 lieux à trouver sur la carte, un seul essai chacun</h1>
+      </div>
+      <div class="welcome-body">
+        <p class="lead">Tu poses ta punaise, le jeu mesure l'écart. Les 7 premiers lieux valent 100 points. Les 3 derniers se jouent sans frontières et valent 200 points. Tu as 30 secondes par lieu. Plus tu réponds vite, plus tu gardes de points. Sans punaise posée à la fin du temps, le lieu vaut zéro.</p>
+        <form id="guestForm" class="stack" autocomplete="off">
+          <label for="pseudoInput">Ton pseudo</label>
+          <div class="row">
+            <input id="pseudoInput" name="pseudo" type="text" maxlength="20" minlength="2" required placeholder="2 à 20 caractères" autocapitalize="off" spellcheck="false">
+            <button class="btn primary" type="submit">Jouer</button>
+          </div>
+          <p class="note">Sans compte, ta progression reste sur ce navigateur.</p>
+        </form>
+        <a class="btn outline" id="googleLink" href="/auth/google" hidden>Jouer avec mon compte Google</a>
+        <form id="devForm" class="stack dev" hidden>
+          <label for="devEmail">Compte simulé, pour tester en local</label>
+          <div class="row">
+            <input id="devEmail" type="email" required placeholder="adresse du compte simulé">
+            <button class="btn outline" type="submit">Ouvrir ce compte</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- Partie -->
+    <section class="game" id="game" hidden>
+      <div class="lane" id="lane">
+        <ol class="dashes" id="dots" aria-label="Progression"></ol>
+        <span class="running" id="running"></span>
+      </div>
+
+      <div class="hero" id="hero" hidden>
+        <p class="hero-label" id="heroLabel"></p>
+        <p class="hero-score"><span id="heroScore"></span><span class="hero-max" id="heroMax"></span></p>
+        <p class="hero-meta" id="heroMeta"></p>
+        <div class="hero-actions">
+          <button class="btn primary" id="shareBtn" type="button">Copier mon résultat</button>
+          <button class="btn outline" id="heroBoard" type="button">Voir le classement</button>
+          <button class="btn outline" id="replayBtn" type="button">Jouer une partie d'essai</button>
+          <button class="btn ghost" id="backBtn" type="button" hidden>Revenir à la partie du jour</button>
+        </div>
+        <p class="note" id="countdown"></p>
+      </div>
+
+      <!-- Le lieu à trouver, sur un aplat de laiton. -->
+      <div class="sign" id="sign">
+        <p class="sign-meta"><span id="counter"></span><span id="category"></span></p>
+        <h2 class="place" id="placeTitle"></h2>
+        <p class="place-sub" id="placeSub"></p>
+        <p class="place-hint" id="placeHint" hidden></p>
+        <!-- Quelques lignes sur le lieu, affichées une fois la réponse donnée. -->
+        <p class="place-info" id="placeInfo" hidden></p>
+        <!-- Jauge de vitesse : elle se vide à mesure que le score baisse avec le temps. -->
+        <div class="speed" id="speed"><i id="speedBar"></i></div>
+        <p class="speed-label" id="speedLabel"></p>
+      </div>
+
+      <div class="map-wrap">
+        <div id="map" class="map"></div>
+        <ul class="legend" id="legend" aria-label="Légende de la carte">
+          <li class="lg-border"><i></i>Frontière</li>
+          <li class="lg-axis"><i></i>Grand axe</li>
+          <li class="lg-urban"><i></i>Aire urbaine</li>
+          <li class="lg-zone"><i></i>Zone du score plein</li>
+        </ul>
+      </div>
+
+      <div class="actionbar" id="actionbar">
+        <p class="status" id="status"></p>
+        <button class="btn primary" id="primary" type="button" disabled>Valider</button>
+      </div>
+
+      <ol class="recap" id="recap" hidden></ol>
+    </section>
+
+    <!-- Admin : pins perso -->
+    <section class="admin" id="admin" hidden>
+      <div class="admin-map"><div id="adminMap" class="map"></div></div>
+      <div class="admin-side">
+        <p class="note" id="adminCounts"></p>
+        <form id="pinForm" class="stack">
+          <h2 id="pinFormTitle">Nouveau pin perso</h2>
+          <p class="note" id="pinCoords">Clique sur la carte pour poser le pin.</p>
+          <label for="pinTitle">Titre affiché au joueur</label>
+          <input id="pinTitle" type="text" maxlength="70" required placeholder="La première cuite de Tom">
+          <label for="pinSubtitle">Sous-titre, facultatif</label>
+          <input id="pinSubtitle" type="text" maxlength="60" placeholder="Lyon, France">
+          <label for="pinHint">Indice, facultatif</label>
+          <input id="pinHint" type="text" maxlength="140" placeholder="Un bar de la Croix-Rousse">
+          <div class="row two">
+            <div class="stack">
+              <label for="pinCategory">Type de lieu</label>
+              <select id="pinCategory"></select>
+            </div>
+            <div class="stack">
+              <label for="pinPrecision">Précision attendue</label>
+              <select id="pinPrecision"></select>
+            </div>
+          </div>
+          <label class="check"><input id="pinActive" type="checkbox" checked> Peut sortir dans une partie</label>
+          <div class="row">
+            <button class="btn primary" type="submit" id="pinSave">Enregistrer le pin</button>
+            <button class="btn outline" type="button" id="pinCancel" hidden>Annuler</button>
+          </div>
+        </form>
+        <ul class="pin-list" id="pinList"></ul>
+      </div>
+    </section>
+  </main>
+
+  <dialog class="sheet" id="boardDialog">
+    <div class="sheet-head">
+      <h2>Classement</h2>
+      <button class="icon-btn" type="button" data-close aria-label="Fermer">×</button>
+    </div>
+    <div class="tabs" role="tablist">
+      <button class="tab" type="button" role="tab" data-scope="day">Aujourd'hui</button>
+      <button class="tab" type="button" role="tab" data-scope="week">7 jours</button>
+      <button class="tab" type="button" role="tab" data-scope="all">Depuis le début</button>
+    </div>
+    <div class="board" id="board"></div>
+  </dialog>
+
+  <dialog class="sheet" id="accountDialog">
+    <div class="sheet-head">
+      <h2>Mon compte</h2>
+      <button class="icon-btn" type="button" data-close aria-label="Fermer">×</button>
+    </div>
+    <p class="note" id="accountKind"></p>
+    <form id="renameForm" class="stack" autocomplete="off">
+      <label for="renameInput">Pseudo</label>
+      <div class="row">
+        <input id="renameInput" type="text" maxlength="20" minlength="2" required autocapitalize="off" spellcheck="false">
+        <button class="btn outline" type="submit">Changer le pseudo</button>
+      </div>
+    </form>
+    <div class="stack account-links">
+      <a class="btn outline" id="linkGoogle" href="/auth/google" hidden>Rattacher ce pseudo à mon compte Google</a>
+      <a class="btn outline" id="adminLink" href="/admin" hidden>Gérer les pins perso</a>
+      <button class="btn ghost" id="logoutBtn" type="button">Se déconnecter</button>
+      <p class="note" id="logoutNote" hidden>Un invité qui se déconnecte perd son historique. Rattache d'abord ton pseudo à Google pour le garder.</p>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <script src="/vendor/maplibre/maplibre-gl.js"></script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

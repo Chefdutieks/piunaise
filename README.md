@@ -1,0 +1,152 @@
+# Piùnaise
+
+Jeu de géographie quotidien. Chaque jour, une partie de 10 lieux à épingler sur une carte sans noms. Les 7 premiers valent jusqu'à 100 points. Les 3 derniers sont des bonus : la carte perd ses frontières et chaque lieu vaut jusqu'à 200 points. Une partie rapporte au maximum 1 300 points.
+
+## Lancer en local
+
+Il faut Node 24 ou plus récent.
+
+```bash
+npm install
+```
+
+```bash
+npm start
+```
+
+Le jeu répond sur http://localhost:4173. Le fichier `.env` fourni active la connexion de test. Sur l'écran d'accueil, "Connexion de test" avec l'adresse `admin@punaise.test` ouvre un compte admin sans passer par Google.
+
+```bash
+npm test
+```
+
+## Règles du jeu
+
+- Une seule partie par jour, la même pour tout le monde. Elle change à minuit, heure de Paris.
+- Chaque partie tire 4 lieux connus, 4 de notoriété moyenne et 2 difficiles, dans un ordre mélangé. À l'intérieur d'un niveau, le choix est un hasard pur, sans regard pour le type de lieu. Un lieu ne revient qu'une fois son niveau épuisé.
+- Le niveau d'un lieu vient du nombre de Wikipédia qui ont une page sur lui, avec des seuils par type (`FAME_CUTS` dans `src/db.js`).
+- Une ville entre au tirage par sa notoriété ou par sa place dans son pays : capitale économique, deuxième ou troisième ville. Les petites villes sans notoriété restent dans le fichier mais ne sont jamais tirées (`cityTier` dans `src/db.js`).
+- Sous 30 000 habitants, une ville se joue si ses pages Wikipédia française et anglaise ont été lues au moins 12 000 fois en 60 jours. Saint-Tropez, Nuuk et Chamonix passent, les villages que seuls des robots ont documentés non.
+- Sous le nom du lieu, le jeu affiche sa région puis son pays : l'État aux États-Unis ("Californie, États-Unis"), la région en France, le Land en Allemagne. Un lieu à cheval sur plusieurs régions n'affiche que son pays.
+- Un lieu à cheval sur deux ou trois pays les affiche tous, du plus grand au plus petit ("France et Espagne" sous Pyrénées). Les micro-États de moins de 1 000 km² ne comptent pas, et au-delà de trois pays le lieu n'en affiche aucun.
+- Une île ou un pays insulaire ne dépasse pas 30 000 km². La Sicile passe, la Grande-Bretagne et Taïwan non.
+- La vitesse compte, et le temps est limité à 30 secondes par lieu. Seule une réponse en moins d'une seconde garde tous ses points. Ensuite le score baisse d'un point de pourcentage par seconde, jusqu'à 70 % à 30 secondes (`SPEED` dans `src/game.js`).
+- À 30 secondes, la réponse part toute seule. Une punaise posée compte telle quelle. Sans punaise, le lieu vaut zéro et la carte montre seulement où il était.
+- Un pin perso ne revient pas avant 20 jours. Une partie en contient 2 au maximum, parmi les 7 premiers lieux.
+- Le score d'un lieu est plein dans sa zone, puis baisse avec la distance au bord de cette zone. À 1 000 km du bord, il reste 37 points sur 100.
+- Un lieu ponctuel a pour zone un cercle serré : 10 km pour un monument, 15 km pour une ville, 20 km pour un sommet.
+- Un lieu étendu (lac, île, pays insulaire, vallée, parc national, chaîne de montagnes, site naturel) a pour zone son contour réel, relevé dans OpenStreetMap et allégé à 260 points au plus. Un lieu sans contour fermé, comme une chaîne de montagnes, garde un ovale orienté. Sans aucune donnée, il reçoit un cercle de même surface que lui.
+- Une fois la réponse validée, la carte trace en vert la zone du score plein.
+- La réponse validée, le jeu affiche deux ou trois phrases sur le lieu : le début de son article dans Wikipédia en français, avec un lien vers l'article. Ce texte ne part jamais avant la réponse, il nomme souvent le pays.
+- Après la partie du jour, le bouton "Jouer une partie d'essai" tire 10 nouveaux lieux, hors classement, autant de fois qu'on veut.
+- La carte montre les aires urbaines et les grands axes à partir du zoom 4, avec une légende.
+- Le classement départage les ex æquo par le temps total, mesuré par le serveur.
+
+## Comptes
+
+- Sans compte, le joueur choisit un pseudo. Sa progression est liée à son navigateur.
+- Avec Google, la progression suit le joueur sur tous ses appareils.
+- Un invité qui se connecte ensuite avec Google garde son pseudo et son historique.
+
+Pour activer Google, crée un identifiant OAuth de type "Application Web" dans la console Google Cloud, déclare l'URI de redirection `PUBLIC_URL/auth/google/callback`, puis remplis `GOOGLE_CLIENT_ID` et `GOOGLE_CLIENT_SECRET` dans `.env`.
+
+## Pins perso
+
+La page `/admin` est ouverte aux adresses Google listées dans `ADMIN_EMAILS`. Tu cliques sur la carte, tu donnes un titre, un indice facultatif, un type de lieu et une précision :
+
+| Précision | Score plein | Il reste 37 points à |
+|---|---|---|
+| Monde | dans 25 km | 1 000 km de plus |
+| Pays | dans 5 km | 150 km de plus |
+| Ville | dans 150 m | 3 km de plus |
+
+Un pin déjà sorti dans une partie ne se supprime pas, il se désactive, pour garder l'historique.
+
+## Carte et cache
+
+La carte de jeu est dessinée dans le navigateur à partir de tuiles vectorielles OpenFreeMap, avec un style sans aucun nom de lieu. Le serveur garde chaque tuile sur disque dans `data/tiles` après le premier téléchargement, et précharge la vue du monde au démarrage. `TILE_CACHE_MAX_MB` plafonne la taille du cache.
+
+La page admin charge une carte avec noms de lieux directement chez OpenFreeMap.
+
+## Données
+
+Tout vit dans `data/`, qui n'est pas versionné :
+
+- `data/punaise.db` : joueurs, parties, pins, classements.
+- `data/tiles/` : cache de la carte, supprimable sans perte.
+
+Le catalogue vient de Wikidata et tient dans `catalog/catalog.json` : 6 743 lieux, dont 4 518 se jouent. Les ovales des lieux étendus viennent d'OpenStreetMap et tiennent dans `catalog/zones.json`, leurs contours réels dans `catalog/shapes.json`. `npm run catalog` régénère le catalogue et les ovales, `npm run zones` seulement les ovales, `npm run shapes` seulement les contours. Les textes sur les lieux viennent de Wikipédia en français (CC BY-SA 4.0) et tiennent dans `catalog/texts.json`, que `npm run texts` régénère.
+
+Le constructeur accepte six options pour ne refaire qu'une partie du travail :
+
+- `node scripts/build-catalog.mjs --only=ile,vallee` ne reconstruit que ces types.
+- `node scripts/build-catalog.mjs --links` relit la notoriété de tous les lieux.
+- `node scripts/build-catalog.mjs --cities` relit la population des villes, leur rang dans leur pays et les lectures des petites villes.
+- `node scripts/build-catalog.mjs --countries` relit seulement les pays des lieux à cheval sur plusieurs.
+- `node scripts/build-catalog.mjs --regions` relit seulement la région de chaque lieu.
+- `node scripts/build-catalog.mjs --views` relit seulement les lectures des petites villes. Le relevé prend environ 3 minutes.
+
+## Organisation du code
+
+| Fichier | Rôle |
+|---|---|
+| `server.js` | Routes HTTP, fichiers statiques, garde-fous |
+| `src/config.js` | Lecture de `.env` |
+| `src/store.js` | Accès à la base : SQLite ou Postgres, même interface |
+| `src/db.js` | Schéma, types de lieux, chargement du catalogue |
+| `src/game.js` | Tirage quotidien, score, progression |
+| `src/auth.js` | Sessions, pseudos, connexion Google |
+| `src/leaderboard.js` | Classements jour, 7 jours, général |
+| `src/admin.js` | Pins perso |
+| `src/tiles.js` | Cache des tuiles de carte |
+| `public/` | Interface |
+
+## Mise en ligne sur le NUC
+
+Le jeu est prévu pour tourner sur le NUC, relié à https://piunaise.app par le tunnel Cloudflare qui y tourne déjà. Le tunnel fournit le HTTPS et n'ouvre aucun port sur la box. Le jeu suit les conventions de `/opt/stacks` : il écoute sur `127.0.0.1:4173`.
+
+1. Chez Cloudflare, ajoute le domaine `piunaise.app` et remplace les serveurs de noms chez le vendeur du domaine par ceux que Cloudflare indique.
+2. Dans le tableau de bord Zero Trust, ouvre le tunnel du NUC et ajoute-lui le nom d'hôte public `piunaise.app`, service `http://127.0.0.1:4173`.
+3. Dans la console Google Cloud, crée un identifiant OAuth "Application Web" avec l'URI de redirection `https://piunaise.app/auth/google/callback`.
+4. Sur le NUC, copie le projet dans `/opt/stacks/piunaise` sans les dossiers `data` et `node_modules`, puis copie `.env.production.example` en `.env`, remplis-le et lance `chmod 600 .env`.
+5. Lance le jeu :
+
+```bash
+docker compose up -d --build
+```
+
+Le dossier `data` du NUC garde la base, le cache de tuiles et les sauvegardes. Il doit appartenir à l'utilisateur 1000, celui du conteneur.
+
+Une mise à jour se fait en recopiant le projet puis en relançant la même commande. La base n'est pas touchée.
+
+## Sauvegardes
+
+Le serveur copie la base chaque jour dans `data/backups/punaise-AAAA-MM-JJ.db`, au démarrage puis dans l'heure qui suit minuit. Il garde les 14 dernières copies. Une copie se restaure en arrêtant le jeu et en la recopiant sur `data/punaise.db`. Ces copies vivent sur le même disque que la base : pour survivre à une panne du NUC, recopie le dossier ailleurs.
+
+## Changer d'hébergement
+
+Le jeu ne dépend pas du NUC. Trois chemins existent, du plus simple au plus lourd.
+
+**Un autre serveur avec un disque.** Tout hébergeur qui lance un conteneur Docker avec un volume convient : un VPS, Fly.io, Railway. L'image est la même. Le déménagement tient en trois gestes : arrêter le jeu, copier le dossier `data`, relancer `docker compose up -d --build` ailleurs avec le même `.env`. Joueurs, scores et sessions suivent.
+
+**Les données vers Supabase ou un autre Postgres.** Une commande écrit toute la base en SQL pour Postgres : schéma, données, index, clés étrangères et compteurs.
+
+```bash
+npm run export:postgres
+```
+
+Le fichier arrive dans `data/export/` et se charge dans une base vide, par l'éditeur SQL de Supabase ou par `psql`. Chaque table y reçoit la sécurité par ligne, sans règle : l'API publique de Supabase ne peut donc ni lire ni écrire ces tables. L'export a été chargé dans un Postgres 16 et comparé à la base d'origine, ligne pour ligne.
+
+**Le jeu branché en direct sur Postgres.** Le serveur sait parler aux deux bases. Sans réglage il garde son fichier SQLite. Avec `DATABASE_URL` dans `.env`, il se connecte à Postgres, crée ses tables au premier démarrage et y charge le catalogue. Pour garder les joueurs et les scores, charge d'abord l'export ci-dessus dans la base vide, puis démarre le jeu.
+
+```
+DATABASE_URL=postgresql://utilisateur:motdepasse@hote:5432/postgres
+```
+
+Avec Supabase, prends l'adresse de connexion directe ou celle du pooler en mode session, et donne le certificat de leur autorité par `DATABASE_CA_FILE`. Les sauvegardes quotidiennes du jeu ne concernent que SQLite : avec Postgres, elles reviennent à l'hébergeur de la base.
+
+Le code du jeu est le même pour les deux moteurs (`src/store.js`). Le SQL s'écrit une seule fois, dans ce que SQLite et Postgres comprennent tous les deux.
+
+## Avant de publier
+
+`DEV_LOGIN` doit rester à 0 hors de ton poste. Le serveur refuse de démarrer si cette option est active avec une adresse publique, et `docker-compose.yml` la force à 0.

@@ -1,0 +1,11 @@
+node_modules
+data
+test
+scripts
+.env
+.env.*
+!.env.example
+*.md
+.DS_Store
+Dockerfile
+docker-compose.yml
