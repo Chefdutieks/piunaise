@@ -230,9 +230,10 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
   color: var(--encre);
 }
 .sign.bonus { --surface: var(--encre); --focus: var(--laiton); background: var(--encre); color: var(--laiton); }
-.sign-meta { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 14px; font-weight: 600; }
-#category { flex: none; padding: 2px 11px; border-radius: 999px; background: var(--encre); color: var(--laiton); font-size: 13px; }
-.sign.bonus #category { background: var(--laiton); color: var(--encre); }
+/* Quand le compteur ne tient pas à côté du type de lieu (bonus sur téléphone),
+   il passe sur la ligne du dessus : le type reste collé au nom. */
+.sign-meta { display: flex; flex-wrap: wrap-reverse; justify-content: space-between; align-items: center; gap: 6px 12px; font-size: 14px; font-weight: 600; }
+#category { flex: none; padding: 3px 13px; border-radius: 999px; background: var(--encre); color: var(--laiton); font-size: 15px; font-weight: 700; }.sign.bonus #category { background: var(--laiton); color: var(--encre); }
 .place { margin-top: 6px; font-size: clamp(38px, 6.4vw, 64px); font-weight: 800; font-stretch: 75%; line-height: 0.95; letter-spacing: -0.015em; overflow-wrap: anywhere; text-wrap: balance; }
 .place-sub { margin-top: 3px; font-size: 19px; font-weight: 600; }
 .place-hint { margin-top: 6px; font-size: 15px; }

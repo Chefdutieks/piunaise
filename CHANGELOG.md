@@ -15,6 +15,7 @@ Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mine
 
 ### Modifié
 
+- Le type de lieu ("Montagne ou volcan", "Île") prend la place du compteur, juste au-dessus du nom. Des joueurs ne savaient pas ce qu'était "K2, Pakistan". Le compteur "Lieu 1 sur 7" passe à droite.
 - Un compte Google est refusé si Google ne confirme pas que son adresse est vérifiée. Avant, seul un refus explicite bloquait la connexion.
 - Le README décrit la mise à jour du NUC par numéro de version.
 
