@@ -1000,16 +1000,18 @@ function wire() {
 async function init() {
   wire();
   const params = new URLSearchParams(location.search);
-  if (params.has('erreur')) {
-    toast(params.get('erreur'));
-    history.replaceState(null, '', location.pathname);
-  }
+  const fromGoogle = params.get('connexion') === 'google';
+  if (params.has('erreur')) toast(params.get('erreur'));
+  if (params.has('erreur') || fromGoogle) history.replaceState(null, '', location.pathname);
   try {
     const me = await api('/api/me');
     Object.assign(app, {
       me: me.user, googleEnabled: me.googleEnabled, devLogin: me.devLogin,
       attribution: me.attribution, adminStyleUrl: me.adminStyleUrl,
     });
+    for (const el of document.querySelectorAll('.version')) el.textContent = `Piùnaise ${me.version}`;
+    // Au retour de Google, la page est la même qu'avant : le dire évite le doute.
+    if (fromGoogle && me.user?.kind === 'google') toast(`Connecté avec Google sous le pseudo ${me.user.pseudo}.`);
     await route();
   } catch (err) {
     toast(err.message);

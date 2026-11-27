@@ -1,7 +1,7 @@
 // Lecture unique de la configuration. Tout vient de l'environnement,
 // éventuellement chargé depuis un fichier .env à la racine du projet.
 
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -18,7 +18,11 @@ const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(publicHost) || publ
 
 const list = (value) => (value || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 
+// Le numéro de version n'est écrit qu'à un endroit : package.json.
+const { version } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+
 export const config = {
+  version,
   port,
   host: env.HOST || '127.0.0.1',
   publicUrl,

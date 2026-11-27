@@ -182,6 +182,8 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .btn.ghost { padding-inline: 6px; background: none; color: var(--gris); text-decoration: underline; text-underline-offset: 3px; }
 
 .note { font-size: 14px; color: var(--gris); }
+.version { margin-top: 22px; font-size: 13px; color: var(--gris); font-variant-numeric: tabular-nums; }
+.version:empty { display: none; }
 
 /* ---- Accueil : un aplat de laiton, le nom en très grand ---------------- */
 

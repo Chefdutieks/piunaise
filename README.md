@@ -48,7 +48,17 @@ npm test
 - Avec Google, la progression suit le joueur sur tous ses appareils.
 - Un invité qui se connecte ensuite avec Google garde son pseudo et son historique.
 
-Pour activer Google, crée un identifiant OAuth de type "Application Web" dans la console Google Cloud, déclare l'URI de redirection `PUBLIC_URL/auth/google/callback`, puis remplis `GOOGLE_CLIENT_ID` et `GOOGLE_CLIENT_SECRET` dans `.env`.
+### Activer la connexion Google
+
+Le bouton Google reste caché tant que `GOOGLE_CLIENT_ID` et `GOOGLE_CLIENT_SECRET` sont vides. Pour les obtenir, dans la console Google Cloud (https://console.cloud.google.com) :
+
+1. Crée un projet, par exemple "Piunaise".
+2. Dans "Google Auth Platform", remplis l'écran de consentement : nom de l'application, adresse d'assistance, audience "Externe".
+3. Dans "Audience", publie l'application. En mode test, seuls les comptes que tu listes peuvent se connecter. Le jeu ne demande que le prénom et l'adresse, donc Google ne réclame aucune validation.
+4. Dans "Clients", crée un client OAuth de type "Application Web". Origine JavaScript autorisée : `https://piunaise.app`. URI de redirection autorisé : `https://piunaise.app/auth/google/callback`.
+5. Recopie l'identifiant et le secret dans le `.env` du serveur, sans les écrire ailleurs.
+
+Pour essayer Google sur ton poste, ajoute au même client l'URI `http://localhost:4173/auth/google/callback` et remplis le `.env` local.
 
 ## Pins perso
 
@@ -107,8 +117,8 @@ Le jeu est prévu pour tourner sur le NUC, relié à https://piunaise.app par le
 
 1. Chez Cloudflare, ajoute le domaine `piunaise.app` et remplace les serveurs de noms chez le vendeur du domaine par ceux que Cloudflare indique.
 2. Dans le tableau de bord Zero Trust, ouvre le tunnel du NUC et ajoute-lui le nom d'hôte public `piunaise.app`, service `http://127.0.0.1:4173`.
-3. Dans la console Google Cloud, crée un identifiant OAuth "Application Web" avec l'URI de redirection `https://piunaise.app/auth/google/callback`.
-4. Sur le NUC, copie le projet dans `/opt/stacks/piunaise` sans les dossiers `data` et `node_modules`, puis copie `.env.production.example` en `.env`, remplis-le et lance `chmod 600 .env`.
+3. Crée les identifiants Google, comme décrit dans "Activer la connexion Google".
+4. Sur le NUC, clone le dépôt dans `/opt/stacks/piunaise`, puis copie `.env.production.example` en `.env`, remplis-le et lance `chmod 600 .env`.
 5. Lance le jeu :
 
 ```bash
@@ -117,7 +127,31 @@ docker compose up -d --build
 
 Le dossier `data` du NUC garde la base, le cache de tuiles et les sauvegardes. Il doit appartenir à l'utilisateur 1000, celui du conteneur.
 
-Une mise à jour se fait en recopiant le projet puis en relançant la même commande. La base n'est pas touchée.
+Après une modification du `.env`, `docker compose up -d` recrée le conteneur avec les nouvelles valeurs.
+
+## Versions
+
+Le numéro de version suit le versionnage sémantique, `majeure.mineure.correctif`, et n'est écrit que dans `package.json`. Le serveur le renvoie sur `/healthz`, et le jeu l'affiche sur l'accueil et dans "Mon compte". `CHANGELOG.md` décrit chaque version.
+
+| Changement | Numéro qui monte | Exemple |
+|---|---|---|
+| Correction sans effet sur les règles ni sur les scores | correctif | 0.2.0 vers 0.2.1 |
+| Nouvelle fonction, ou règle du jeu modifiée | mineure | 0.2.1 vers 0.3.0 |
+| Règles stabilisées, puis tout changement qui rend les anciens scores incomparables | majeure | 0.9.0 vers 1.0.0 |
+
+Publier une version :
+
+1. Ajoute sa section en haut de `CHANGELOG.md`.
+2. Monte le numéro avec `npm version minor --no-git-tag-version`, ou `patch` pour un correctif. Un test échoue si `CHANGELOG.md` ne décrit pas ce numéro.
+3. Valide le tout dans un commit, pose l'étiquette `v` suivie du numéro, par exemple `v0.3.0`, puis pousse le commit et l'étiquette.
+
+Mettre le NUC à une version, dans `/opt/stacks/piunaise` :
+
+```bash
+git fetch --tags && git checkout v0.2.0 && docker compose up -d --build
+```
+
+La base n'est pas touchée. `https://piunaise.app/healthz` doit ensuite répondre avec le numéro attendu. Revenir en arrière se fait par la même commande avec l'étiquette précédente.
 
 ## Sauvegardes
 

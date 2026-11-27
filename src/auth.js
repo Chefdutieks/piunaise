@@ -230,7 +230,10 @@ export async function googleProfileFromCallback(req, res, query) {
   if (!issuerOk || claims.aud !== config.google.clientId || claims.exp * 1000 < Date.now()) {
     throw new AuthError('Jeton Google invalide.', 502);
   }
-  if (!claims.sub || !claims.email || claims.email_verified === false) {
+  // Google envoie true, parfois la chaîne "true". Toute autre valeur, absence
+  // comprise, est refusée : l'adresse sert à ouvrir la page admin.
+  const verified = claims.email_verified === true || claims.email_verified === 'true';
+  if (!claims.sub || !claims.email || !verified) {
     throw new AuthError('Ce compte Google n\'a pas d\'adresse vérifiée.', 400);
   }
   return { sub: claims.sub, email: claims.email, name: claims.given_name || claims.name };

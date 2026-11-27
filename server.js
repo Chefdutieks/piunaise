@@ -177,10 +177,12 @@ async function signIn(ctx, profile) {
 }
 
 const routes = [
-  ['GET', /^\/healthz$/, (ctx) => sendJson(ctx.res, 200, { ok: true })],
+  // La version sert à vérifier, après une mise en ligne, quel code tourne.
+  ['GET', /^\/healthz$/, (ctx) => sendJson(ctx.res, 200, { ok: true, version: config.version })],
 
   ['GET', /^\/api\/me$/, (ctx) => sendJson(ctx.res, 200, {
     user: publicUser(ctx.user),
+    version: config.version,
     googleEnabled,
     devLogin: config.devLogin,
     today: todayStr(),
@@ -215,7 +217,7 @@ const routes = [
   ['GET', /^\/auth\/google\/callback$/, async (ctx) => {
     try {
       await signIn(ctx, await googleProfileFromCallback(ctx.req, ctx.res, ctx.url.searchParams));
-      redirect(ctx.res, '/');
+      redirect(ctx.res, '/?connexion=google');
     } catch (err) {
       if (!(err instanceof AuthError)) console.error('connexion Google :', err);
       const message = err instanceof AuthError ? err.message : 'La connexion Google a échoué.';
@@ -352,7 +354,7 @@ initTileCache()
   });
 
 server.listen(config.port, config.host, () => {
-  console.log(`Piùnaise écoute sur http://${config.host}:${config.port} (adresse publique ${config.publicUrl})`);
+  console.log(`Piùnaise ${config.version} écoute sur http://${config.host}:${config.port} (adresse publique ${config.publicUrl})`);
   console.log(`daily n°${daily.number} du ${daily.date} | Google ${googleEnabled ? 'actif' : 'non configuré'} | admins ${config.adminEmails.size}`);
   if (config.devLogin) console.log('ATTENTION : DEV_LOGIN=1, connexion simulée ouverte. À ne jamais activer en ligne.');
 });
