@@ -1,7 +1,8 @@
 node_modules
 data
 test
-scripts
+scripts/*
+!scripts/journal.mjs
 .env
 .env.*
 !.env.example

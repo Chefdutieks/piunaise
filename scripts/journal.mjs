@@ -8,6 +8,7 @@
 //
 // Sur le NUC : docker exec piunaise node scripts/journal.mjs --jours
 
+import { config } from '../src/config.js';
 import { db } from '../src/db.js';
 import { overview, recentEvents } from '../src/events.js';
 
@@ -15,7 +16,8 @@ const args = process.argv.slice(2);
 const option = (name) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] ?? '' : null);
 
 const pad = (value, width) => String(value ?? '-').padEnd(width);
-const clock = new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+// Heure du jeu, et non celle de la machine : un conteneur Docker vit en temps universel.
+const clock = new Intl.DateTimeFormat('fr-FR', { timeZone: config.timezone, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 if (args.includes('--jours')) {
   const { days, places, today } = await overview();
