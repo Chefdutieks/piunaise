@@ -6,6 +6,10 @@
 const $ = (id) => document.getElementById(id);
 const number = new Intl.NumberFormat('fr-FR');
 
+// Mesures de performance, posées par rum.js. Si ce fichier n'a pas pu se
+// charger, le jeu tourne quand même : les appels ne font rien.
+const rum = window.rum ?? { api() {}, temps() {}, chrono: () => () => {}, vue() {} };
+
 const app = {
   me: null,
   providers: [],        // fournisseurs de connexion actifs : [{ name, label }]
@@ -44,18 +48,27 @@ function h(tag, props = {}, ...children) {
 }
 
 async function api(path, { method = 'GET', body } = {}) {
-  const res = await fetch(path, {
-    method,
-    credentials: 'same-origin',
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  const started = performance.now();
+  let res;
+  try {
+    res = await fetch(path, {
+      method,
+      credentials: 'same-origin',
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch (err) {
+    // Aucune réponse : réseau coupé ou délai dépassé. Noté avec le statut 0.
+    rum.api(path, 0, performance.now() - started);
+    throw err;
+  }
   let data = null;
   try {
     data = await res.json();
   } catch {
     // Réponse sans JSON : traitée comme une erreur réseau ci-dessous.
   }
+  rum.api(path, res.status, performance.now() - started);
   if (!res.ok) throw Object.assign(new Error(data?.error || 'Le serveur ne répond pas.'), { status: res.status });
   return data;
 }
@@ -347,9 +360,20 @@ function focusPair(bounds, precision) {
 // chargé, sans attendre le téléchargement des tuiles.
 function ensureGameMap() {
   if (!app.map) {
+    // Trois temps mesurés une fois par visite : le style chargé, la carte
+    // entièrement dessinée, et ce même instant compté depuis l'ouverture de
+    // la page, qui est l'attente réelle du joueur.
+    const styleLoaded = rum.chrono('carte_style');
+    const mapDrawn = rum.chrono('carte_prete');
+    const sinceOpening = rum.chrono('ouverture_carte', 0);
     app.map = makeMap('map', gameStyle());
+    app.map.once('idle', () => {
+      mapDrawn();
+      sinceOpening();
+    });
     app.mapReady = new Promise((resolve) => {
       app.map.once('style.load', () => {
+        styleLoaded();
         const zoneColor = getComputedStyle(document.documentElement).getPropertyValue('--carte-zone').trim();
         app.map.addSource('zones', { type: 'geojson', data: EMPTY_LINES });
         app.map.addLayer({ id: 'zones-fond', type: 'fill', source: 'zones', paint: { 'fill-color': zoneColor, 'fill-opacity': 0.16 } });
@@ -373,6 +397,24 @@ function ensureGameMap() {
     });
   }
   return app.mapReady;
+}
+
+// Chronomètre le temps que met la carte à finir de se dessiner après un
+// changement de vue. MapLibre émet "idle" quand toutes les tuiles visibles
+// sont affichées. Si la vue n'a pas bougé, "idle" ne vient pas : la mesure
+// en attente est abandonnée au changement de vue suivant, au lieu de
+// s'arrêter plus tard sur une durée qui ne voudrait rien dire.
+let pendingMapTiming = null;
+function timeMap(name) {
+  const stop = rum.chrono(name);
+  onMap(() => {
+    if (pendingMapTiming) app.map.off('idle', pendingMapTiming);
+    pendingMapTiming = () => {
+      pendingMapTiming = null;
+      stop();
+    };
+    app.map.once('idle', pendingMapTiming);
+  });
 }
 
 // Un tiret par lieu, comme un marquage au sol. Les 3 derniers sont les bonus.
@@ -458,6 +500,7 @@ function renderPrompt() {
     app.map.cooperativeGestures.disable();
     resetView(app.map);
   });
+  timeMap('lieu_pret');
   setLegend({ borders: !pin.bonus, zone: false });
   $('speed').hidden = false;
   $('placeInfo').hidden = true;
@@ -491,6 +534,7 @@ function renderReveal(item) {
     setBorders(true);
     focusPair(pair.bounds, item.precision);
   });
+  timeMap('revelation_prete');
   setLegend({ borders: true, zone: true });
   renderDots();
 
@@ -572,6 +616,7 @@ async function onPrimary() {
 function renderFinished() {
   const { daily } = app;
   app.phase = 'finished';
+  rum.vue('resultat');
   stopSpeedGauge();
   $('game').classList.add('finished');
   $('hero').hidden = false;
@@ -653,7 +698,10 @@ function showState(state) {
   ensureGameMap();
   onMap(() => app.map.resize());
   if (state.finished) renderFinished();
-  else renderPrompt();
+  else {
+    rum.vue('partie');
+    renderPrompt();
+  }
 }
 
 // Recharge la partie en cours : la partie d'essai ouverte, sinon la daily.
@@ -1167,8 +1215,11 @@ async function showAdmin() {
 
 // ---- Navigation -----------------------------------------------------------
 
+const VIEW_NAMES = { welcome: 'accueil', game: 'partie', admin: 'admin' };
+
 function show(view) {
   for (const id of ['welcome', 'game', 'admin']) $(id).hidden = id !== view;
+  rum.vue(VIEW_NAMES[view]);
 }
 
 function showWelcome() {

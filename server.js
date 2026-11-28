@@ -21,6 +21,7 @@ import { authUrl, profileFromCallback, providerLabel, providerList } from './src
 import { db, seedCatalog } from './src/db.js';
 import { ensureDaily, GameError, getState, ownsPractice, purgeOldPractice, startPractice, submitGuess, todayStr } from './src/game.js';
 import { invalidateLeaderboard, leaderboard } from './src/leaderboard.js';
+import { rumLines } from './src/rum.js';
 import { getTile, initTileCache, TILE_HEADERS, tileCacheBytes, warmTileCache } from './src/tiles.js';
 
 const MAX_BODY_BYTES = 16 * 1024;
@@ -308,6 +309,25 @@ const routes = [
     sendJson(ctx.res, 200, { ok: true });
   }],
 
+  // Mesures prises dans le navigateur : affichage, réactivité, durée des
+  // appels vue du joueur. Elles ne vont qu'au journal, jamais en base.
+  // La page les envoie quand l'onglet passe à l'arrière-plan : la réponse
+  // n'est lue par personne, d'où le 204 sans contenu.
+  ['POST', /^\/api\/rum$/, async (ctx) => {
+    rateLimit(`rum:${clientIp(ctx.req)}`, 30, 60e3);
+    const body = await readJson(ctx.req);
+    let batch;
+    try {
+      batch = rumLines(body, { ...deviceOf(ctx.req.headers['user-agent']), ...whoIs(ctx), version: config.version });
+    } catch (err) {
+      if (err instanceof RangeError) throw new HttpError(400, 'Mesures refusées.');
+      throw err;
+    }
+    for (const [type, fields] of batch.lines) logLine(type, fields);
+    ctx.res.writeHead(204);
+    ctx.res.end();
+  }],
+
   // Dit pendant la saisie si un pseudo est libre. Les pseudos sont publics
   // dans le classement : cette réponse n'apprend rien de plus.
   ['GET', /^\/api\/pseudo-libre$/, async (ctx) => {
@@ -525,8 +545,10 @@ async function handle(req, res) {
 }
 
 // Fichiers de la page et tuiles de carte : des dizaines par écran. Ils
-// n'entrent au journal qu'en cas d'échec, ou avec LOG_LEVEL=debug.
-const isQuiet = (path) => path.startsWith('/tiles/') || path === '/healthz' || !['/api/', '/auth/'].some((p) => path.startsWith(p));
+// n'entrent au journal qu'en cas d'échec, ou avec LOG_LEVEL=debug. L'envoi
+// des mesures de la page aussi : ses lignes "rum_" suffisent.
+const isQuiet = (path) => path.startsWith('/tiles/') || path === '/healthz' || path === '/api/rum'
+  || !['/api/', '/auth/'].some((p) => path.startsWith(p));
 
 const server = createServer((req, res) => {
   const started = performance.now();

@@ -4,6 +4,18 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
+## [0.2.4] - 2026-11-28
+
+### Ajouté
+
+- Mesures prises dans le navigateur du joueur. La page relève les indicateurs standard du navigateur, la durée de chaque appel au serveur, le temps que met la carte à s'afficher, le temps passé sur chaque écran et les blocages de plus de 50 ms. Elle les envoie par lots à `/api/rum`. Le serveur les contrôle et les écrit dans le journal, en lignes `rum_session`, `rum_vital`, `rum_api`, `rum_temps`, `rum_vue` et `rum_tache`.
+- Ces mesures ne vont ni en base ni vers un autre site. Une visite porte un identifiant tiré au hasard, gardé en mémoire jusqu'à la fermeture de l'onglet.
+
+### Modifié
+
+- La sortie Docker du jeu est plafonnée à 3 fichiers de 10 Mo.
+- La section "Comptes" du README ne décrit plus la création des identifiants chez chaque fournisseur.
+
 ## [0.2.3] - 2026-11-28
 
 ### Ajouté

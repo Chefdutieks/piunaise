@@ -100,6 +100,7 @@ Le constructeur accepte six options pour ne refaire qu'une partie du travail :
 | `src/providers.js` | Parcours de connexion de chaque fournisseur |
 | `src/assets.js` | Empreinte de contenu dans l'adresse des fichiers de la page |
 | `src/events.js` | Journal du serveur et suivi des joueurs |
+| `src/rum.js` | Contrôle des mesures envoyées par la page |
 | `src/leaderboard.js` | Classements jour, 7 jours, général |
 | `src/admin.js` | Pins perso |
 | `src/tiles.js` | Cache des tuiles de carte |
@@ -227,6 +228,23 @@ Les actions de joueur sont aussi enregistrées dans la table `events` :
 Le suivi ne garde aucune adresse IP. Un visiteur sans compte est compté par une empreinte calculée à partir de son adresse, de son navigateur et de la date : elle change chaque jour et ne permet pas de retrouver l'adresse. Les événements de plus de 180 jours sont supprimés. Les joueurs sont suivis par leur numéro et leur pseudo, donc ce suivi est une donnée personnelle : préviens tes joueurs si le jeu sort du cercle d'amis.
 
 La page de suivi demande un compte admin, donc une connexion Google configurée et ton adresse dans `ADMIN_EMAILS`. Sans cela, il reste `docker logs` et `npm run journal`.
+
+### Mesures prises chez le joueur
+
+La page mesure ce que le serveur ne voit pas, puis l'envoie par lots à `/api/rum` quand l'onglet passe à l'arrière-plan. Le serveur contrôle chaque mesure et l'écrit dans le journal. Rien ne va en base ni vers un autre site.
+
+| Ligne | Contenu |
+|---|---|
+| `rum_session` | Début d'une visite : joueur, appareil, navigateur, taille d'écran, type de réseau |
+| `rum_vital` | Indicateur du navigateur : `ttfb`, `fcp`, `lcp`, `cls`, `inp`, `chargement` |
+| `rum_api` | Durée et statut d'un appel au serveur, vus de la page. Le statut 0 veut dire aucune réponse |
+| `rum_temps` | Temps du jeu : `carte_style`, `carte_prete`, `ouverture_carte`, `lieu_pret`, `revelation_prete` |
+| `rum_vue` | Temps passé sur un écran, onglet au premier plan |
+| `rum_tache` | Blocages de la page de plus de 50 ms |
+
+Chaque ligne porte un identifiant de visite, tiré au hasard et oublié à la fermeture de l'onglet. Seule `rum_session` porte le pseudo. Une durée qui chevauche un passage de l'onglet à l'arrière-plan est écartée. Tous les navigateurs ne fournissent pas tous les indicateurs : les temps du jeu, eux, sont mesurés partout.
+
+Docker efface le journal d'un conteneur quand il le recrée, donc à chaque mise en ligne. Pour le garder, un collecteur doit le copier ailleurs au fil de l'eau.
 
 ## Sauvegardes
 

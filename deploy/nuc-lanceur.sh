@@ -2,9 +2,9 @@
 # Lancé par cron toutes les 2 minutes sur le NUC. Installé une fois dans
 # ~/.local/bin/piunaise-deploiement, il ne change plus ensuite.
 #
-# Il va chercher la branche "en-ligne" sur GitHub, avec la clé en lecture
-# seule du dépôt, puis exécute le script de mise à jour tel qu'il est dans
-# cette branche. Le script de mise à jour suit donc les versions du jeu,
+# Il va chercher la branche "en-ligne" sur GitHub, sans identifiant puisque
+# le dépôt est public, puis exécute le script de mise à jour tel qu'il est
+# dans cette branche. Le script de mise à jour suit donc les versions du jeu,
 # sans réinstallation.
 #
 # Installation :

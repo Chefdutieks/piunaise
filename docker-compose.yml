@@ -30,6 +30,13 @@ services:
       # l'utilisateur 1000 du NUC, le même que celui du conteneur.
       - ./data:/app/data
     security_opt: [no-new-privileges:true]
+    # Sans plafond, la sortie du jeu grossirait sans fin sur le disque. Ce
+    # journal disparaît de toute façon quand le conteneur est recréé.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
     labels:
       # Le conteneur autoheal du NUC relance le jeu s'il ne répond plus.
       autoheal: "true"
