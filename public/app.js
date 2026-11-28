@@ -57,10 +57,12 @@ async function api(path, { method = 'GET', body } = {}) {
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined,
     });
-  } catch (err) {
+  } catch {
     // Aucune réponse : réseau coupé ou délai dépassé. Noté avec le statut 0.
+    // Le message du navigateur ("Load failed", "Failed to fetch") ne dit rien
+    // au joueur : il est remplacé.
     rum.api(path, 0, performance.now() - started);
-    throw err;
+    throw Object.assign(new Error('Connexion impossible. Vérifie ton réseau, puis réessaie.'), { status: 0 });
   }
   let data = null;
   try {
@@ -71,6 +73,26 @@ async function api(path, { method = 'GET', body } = {}) {
   rum.api(path, res.status, performance.now() - started);
   if (!res.ok) throw Object.assign(new Error(data?.error || 'Le serveur ne répond pas.'), { status: res.status });
   return data;
+}
+
+// Envoie un formulaire une seule fois. Sur un réseau lent, la réponse peut
+// mettre plusieurs secondes : sans retour visuel, le joueur appuie de nouveau
+// et le formulaire part en double. Pendant l'envoi, le bouton est grisé et
+// dit d'attendre, et un second envoi est ignoré.
+async function sendOnce(form, action) {
+  if (form.dataset.sending) return;
+  const button = form.querySelector('button[type="submit"]');
+  const label = button.textContent;
+  form.dataset.sending = '1';
+  button.disabled = true;
+  button.textContent = 'Un instant…';
+  try {
+    await action();
+  } finally {
+    delete form.dataset.sending;
+    button.disabled = false;
+    button.textContent = label;
+  }
 }
 
 let toastTimer = 0;
@@ -889,14 +911,16 @@ function openAccount() {
 
 async function onRename(event) {
   event.preventDefault();
-  try {
-    app.me = (await api('/api/pseudo', { method: 'POST', body: { pseudo: $('renameInput').value } })).user;
-    renderAccountChip();
-    $('accountDialog').close();
-    toast('Pseudo changé.');
-  } catch (err) {
-    toast(err.message);
-  }
+  await sendOnce(event.currentTarget, async () => {
+    try {
+      app.me = (await api('/api/pseudo', { method: 'POST', body: { pseudo: $('renameInput').value } })).user;
+      renderAccountChip();
+      $('accountDialog').close();
+      toast('Pseudo changé.');
+    } catch (err) {
+      toast(err.message);
+    }
+  });
 }
 
 async function onLogout() {
@@ -906,12 +930,14 @@ async function onLogout() {
 
 async function onGuest(event) {
   event.preventDefault();
-  try {
-    app.me = (await api('/api/guest', { method: 'POST', body: { pseudo: $('pseudoInput').value } })).user;
-    await showGame();
-  } catch (err) {
-    toast(err.message);
-  }
+  await sendOnce(event.currentTarget, async () => {
+    try {
+      app.me = (await api('/api/guest', { method: 'POST', body: { pseudo: $('pseudoInput').value } })).user;
+      await showGame();
+    } catch (err) {
+      toast(err.message);
+    }
+  });
 }
 
 async function onDevLogin(event) {

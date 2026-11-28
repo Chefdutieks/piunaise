@@ -4,6 +4,13 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
+## [0.2.5] - 2026-11-28
+
+### Corrigé
+
+- Le formulaire de pseudo ne part plus en double. Sur un réseau lent, le bouton "Jouer" restait actif et muet pendant l'envoi, et un joueur a appuyé deux fois : le serveur a reçu deux inscriptions à 20 ms d'écart. Pendant l'envoi, le bouton est maintenant grisé et affiche "Un instant…". Le formulaire "Changer le pseudo" reçoit la même protection.
+- Quand le réseau est coupé, le jeu affiche "Connexion impossible. Vérifie ton réseau, puis réessaie." à la place du message du navigateur, "Load failed" sur iPhone.
+
 ## [0.2.4] - 2026-11-28
 
 ### Ajouté
