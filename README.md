@@ -169,13 +169,56 @@ Publier une version :
 2. Monte le numéro avec `npm version minor --no-git-tag-version`, ou `patch` pour un correctif. Un test échoue si `CHANGELOG.md` ne décrit pas ce numéro.
 3. Valide le tout dans un commit, pose l'étiquette `v` suivie du numéro, par exemple `v0.3.0`, puis pousse le commit et l'étiquette.
 
-Mettre le NUC à une version, dans `/opt/stacks/piunaise` :
+Pousser l'étiquette suffit : le NUC se met à jour seul, comme décrit ci-dessous.
+
+## Mise en ligne automatique
+
+Le NUC n'est pas joignable depuis Internet, donc GitHub ne lui envoie rien. C'est lui qui va chercher les nouvelles versions.
+
+| Étape | Où | Ce qui se passe |
+|---|---|---|
+| 1 | Ton poste | Tu pousses une étiquette `vX.Y.Z` |
+| 2 | GitHub Actions | Les tests passent, l'image Docker se construit et démarre |
+| 3 | GitHub Actions | La branche `en-ligne` avance sur ce commit |
+| 4 | NUC, toutes les 2 minutes | Il voit que `en-ligne` a bougé |
+| 5 | NUC | Copie de la base, construction, bascule, contrôle de `/healthz` |
+| 6 | NUC | Si le contrôle échoue, retour à l'image précédente |
+
+Le workflow est dans `.github/workflows/ci.yml`. Les tests et la construction de l'image tournent aussi à chaque envoi sur `main`, sans rien mettre en ligne. La branche `en-ligne` n'est écrite que par GitHub : elle désigne toujours une version qui a passé les tests.
+
+Le NUC attend qu'aucun joueur n'ait un lieu ouvert avant de basculer, cinq minutes au plus. Une version dont la mise à jour échoue n'est pas retentée : il faut en publier une autre.
+
+Sur le NUC, tout l'état est dans `/opt/stacks/piunaise/data/deploiement` :
+
+| Fichier | Rôle |
+|---|---|
+| `journal.log` | Ce que la mise à jour automatique a fait, avec les heures |
+| `sauvegardes/` | La base avant chaque mise à jour, 10 copies gardées |
+| `construction.log` | Le détail de la dernière construction ratée |
+| `pause` | S'il existe, plus aucune mise à jour automatique |
+| `echec` | Le commit dont la mise à jour a échoué |
+
+Une mise en ligne réussie apparaît aussi dans le journal de la page de suivi.
+
+Suspendre les mises à jour, puis les reprendre :
 
 ```bash
-git fetch --tags && git checkout v0.2.0 && docker compose up -d --build
+ssh homelab touch /opt/stacks/piunaise/data/deploiement/pause
 ```
 
-La base n'est pas touchée. `https://piunaise.app/healthz` doit ensuite répondre avec le numéro attendu. Revenir en arrière se fait par la même commande avec l'étiquette précédente.
+```bash
+ssh homelab rm /opt/stacks/piunaise/data/deploiement/pause
+```
+
+Revenir à une version précédente se fait en deux temps. Suspends d'abord les mises à jour, sinon le NUC remettrait la dernière version au passage suivant. Puis, dans `/opt/stacks/piunaise` :
+
+```bash
+git checkout v0.2.2 && docker compose up -d --build
+```
+
+La base n'est pas touchée par un retour arrière. `https://piunaise.app/healthz` répond avec le numéro en service.
+
+La tâche planifiée du NUC lance `~/.local/bin/piunaise-deploiement`, une copie de `deploy/nuc-lanceur.sh` installée une fois. Ce lanceur exécute `deploy/nuc-deploy.sh` tel qu'il est dans la branche `en-ligne` : le script de mise à jour suit donc les versions du jeu. L'en-tête de `deploy/nuc-lanceur.sh` donne les deux commandes d'installation.
 
 ## Journal et suivi
 

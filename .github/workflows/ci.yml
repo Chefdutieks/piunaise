@@ -1,0 +1,83 @@
+# Tests à chaque envoi, puis feu vert pour le NUC à chaque étiquette de version.
+#
+# Le NUC n'est pas joignable depuis Internet : GitHub ne lui envoie rien.
+# Quand une étiquette vX.Y.Z passe les tests et que son image Docker démarre,
+# ce workflow fait avancer la branche "en-ligne" sur ce commit. Le NUC
+# surveille cette branche et se met à jour seul (deploy/nuc-deploy.sh).
+name: Tests et mise en ligne
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: L'étiquette correspond au numéro de package.json
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::L'étiquette est $GITHUB_REF_NAME, mais package.json dit $version."
+            exit 1
+          fi
+
+  image:
+    name: Image Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: L'image se construit
+        run: docker build -t piunaise:ci .
+      - name: Le conteneur démarre, répond et sert la bonne version
+        run: |
+          set -euo pipefail
+          docker run -d --name essai -p 127.0.0.1:4173:4173 piunaise:ci
+          for attempt in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:4173/healthz > sante.json 2>/dev/null; then break; fi
+            sleep 1
+          done
+          cat sante.json
+          attendu=$(node -p "require('./package.json').version")
+          grep -q "\"version\":\"$attendu\"" sante.json
+          # La page cite ses fichiers avec l'empreinte de leur contenu.
+          curl -fsS http://127.0.0.1:4173/ | grep -q 'app.js?v='
+          # La commande de suivi est bien dans l'image.
+          docker exec essai node scripts/journal.mjs --jours
+      - name: Journal du conteneur en cas d'échec
+        if: failure()
+        run: docker logs essai || true
+
+  feu-vert:
+    name: Feu vert pour le NUC
+    needs: [tests, image]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Envoi sans forçage : la branche ne peut qu'avancer. Une étiquette
+      # posée sur un commit plus ancien est refusée ici, ce qui évite un
+      # retour en arrière involontaire. Un retour voulu se fait sur le NUC.
+      - name: La branche en-ligne avance sur cette version
+        run: git push origin "$GITHUB_SHA:refs/heads/en-ligne"

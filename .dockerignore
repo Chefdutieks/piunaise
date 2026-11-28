@@ -3,6 +3,9 @@ data
 test
 scripts/*
 !scripts/journal.mjs
+deploy
+.github
+.git
 .env
 .env.*
 !.env.example

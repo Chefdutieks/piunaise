@@ -4,6 +4,14 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
+## [0.2.3] - 2026-11-28
+
+### Ajouté
+
+- Mise en ligne automatique. Pousser une étiquette de version lance les tests et la construction de l'image sur GitHub. En cas de succès, la branche `en-ligne` avance, et le NUC, qui la surveille toutes les 2 minutes, se met à jour seul : copie de la base, construction, bascule, contrôle de santé, retour à l'image précédente si le contrôle échoue.
+- Les tests et la construction de l'image tournent aussi à chaque envoi sur `main`.
+- Une mise en ligne réussie apparaît dans le journal de la page de suivi.
+
 ## [0.2.2] - 2026-11-27
 
 ### Ajouté

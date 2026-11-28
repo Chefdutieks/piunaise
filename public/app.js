@@ -1022,6 +1022,7 @@ const EVENT_LABELS = {
   partie_fin: 'Fin de partie',
   classement: 'Classement ouvert',
   partage: 'Résultat copié',
+  mise_en_ligne: 'Mise en ligne d\'une version',
   fusion: 'Fusion de deux fiches',
   erreur_page: 'Erreur de la page',
   erreur_serveur: 'Erreur du serveur',
