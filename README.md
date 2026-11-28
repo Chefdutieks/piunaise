@@ -45,41 +45,11 @@ npm test
 ## Comptes
 
 - Sans compte, le joueur choisit un pseudo. Sa progression est liée à son navigateur.
-- Avec une connexion Google, Apple, Microsoft, Discord ou Facebook, la progression suit le joueur sur tous ses appareils.
-- Un invité qui se connecte ensuite garde son pseudo et son historique.
-- Un joueur connecté peut relier un second fournisseur dans "Mon compte". L'un ou l'autre ouvre alors le même compte.
-- Deux connexions qui portent la même adresse vérifiée rejoignent le même compte. Google, Apple et Discord garantissent l'adresse. Microsoft et Facebook ne la garantissent pas : le jeu ne la retient pas.
-- Pendant la saisie d'un pseudo, le jeu dit s'il est libre ou déjà pris.
+- Avec une connexion Google, sa progression le suit sur tous ses appareils.
+- Un invité qui se connecte depuis le navigateur où il a joué garde son pseudo et son historique.
+- Depuis un autre navigateur, la connexion crée une seconde fiche. L'admin réunit les deux dans `/admin`, "Voir le suivi des joueurs", onglet "Joueurs".
 
-Un invité garde sa fiche s'il se connecte depuis le navigateur où il a joué : le jeu le reconnaît par son cookie. Depuis un autre navigateur, la connexion crée une seconde fiche, au prénom donné par le fournisseur. L'admin réunit alors les deux dans `/admin`, "Voir le suivi des joueurs", onglet "Joueurs". La première fiche choisie est versée dans la seconde, puis supprimée. Les parties des jours que la seconde n'a pas joués sont reprises, les autres sont perdues. Les connexions, les sessions et les pins perso suivent. Seul l'admin peut fusionner : un invité n'a aucune preuve d'identité hors de son cookie.
-
-Chaque fournisseur s'active quand ses identifiants sont remplis dans `.env`. Son bouton apparaît alors sur l'accueil. Sans aucun identifiant, le jeu se joue au pseudo.
-
-| Fournisseur | Variables | Où créer les identifiants | À savoir |
-|---|---|---|---|
-| Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | console.cloud.google.com | Gratuit, étapes détaillées plus bas |
-| Apple | `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY_FILE` | developer.apple.com | Demande le programme Apple Developer, payant à l'année |
-| Microsoft | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | portal.azure.com, "Inscriptions d'applications" | Choisir les comptes personnels et professionnels |
-| Discord | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | discord.com/developers | Gratuit |
-| Facebook | `FACEBOOK_CLIENT_ID`, `FACEBOOK_CLIENT_SECRET` | developers.facebook.com | L'ouverture au public demande une vérification par Meta |
-
-Chez chacun, l'adresse de retour à déclarer est `https://piunaise.app/auth/<fournisseur>/callback`, par exemple `https://piunaise.app/auth/discord/callback`.
-
-Pour Apple, l'identifiant client est un "Services ID", et la clé privée est le fichier `.p8` téléchargé une seule fois. Range-le dans le dossier `data` du serveur et donne son chemin dans `APPLE_PRIVATE_KEY_FILE`, par exemple `/app/data/apple.p8` dans le conteneur.
-
-Seul le parcours Google a un mode d'essai local, la connexion simulée. Les quatre autres sont testés contre de faux fournisseurs écrits d'après leur documentation : la première connexion réelle de chacun est à vérifier.
-
-### Activer la connexion Google
-
-Le bouton Google reste caché tant que `GOOGLE_CLIENT_ID` et `GOOGLE_CLIENT_SECRET` sont vides. Pour les obtenir, dans la console Google Cloud (https://console.cloud.google.com) :
-
-1. Crée un projet, par exemple "Piunaise".
-2. Dans "Google Auth Platform", remplis l'écran de consentement : nom de l'application, adresse d'assistance, audience "Externe".
-3. Dans "Audience", publie l'application. En mode test, seuls les comptes que tu listes peuvent se connecter. Le jeu ne demande que le prénom et l'adresse, donc Google ne réclame aucune validation.
-4. Dans "Clients", crée un client OAuth de type "Application Web". Origine JavaScript autorisée : `https://piunaise.app`. URI de redirection autorisé : `https://piunaise.app/auth/google/callback`.
-5. Recopie l'identifiant et le secret dans le `.env` du serveur, sans les écrire ailleurs.
-
-Pour essayer Google sur ton poste, ajoute au même client l'URI `http://localhost:4173/auth/google/callback` et remplis le `.env` local.
+Sur piunaise.app, seul Google est activé. Le code sait aussi connecter Apple, Microsoft, Discord et Facebook : leurs variables sont décrites dans `.env.example`, et un bouton n'apparaît que si les siennes sont remplies. En local, aucun identifiant n'est nécessaire, le jeu se joue au pseudo.
 
 ## Pins perso
 
@@ -141,9 +111,8 @@ Le jeu est prévu pour tourner sur le NUC, relié à https://piunaise.app par le
 
 1. Chez Cloudflare, ajoute le domaine `piunaise.app` et remplace les serveurs de noms chez le vendeur du domaine par ceux que Cloudflare indique.
 2. Dans le tableau de bord Zero Trust, ouvre le tunnel du NUC et ajoute-lui le nom d'hôte public `piunaise.app`, service `http://127.0.0.1:4173`.
-3. Crée les identifiants Google, comme décrit dans "Activer la connexion Google".
-4. Sur le NUC, clone le dépôt dans `/opt/stacks/piunaise`, puis copie `.env.production.example` en `.env`, remplis-le et lance `chmod 600 .env`.
-5. Lance le jeu :
+3. Sur le NUC, clone le dépôt dans `/opt/stacks/piunaise`, puis copie `.env.production.example` en `.env`, remplis-le et lance `chmod 600 .env`.
+4. Lance le jeu :
 
 ```bash
 docker compose up -d --build
