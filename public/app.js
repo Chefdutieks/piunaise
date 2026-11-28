@@ -8,7 +8,7 @@ const number = new Intl.NumberFormat('fr-FR');
 
 // Mesures de performance, posées par rum.js. Si ce fichier n'a pas pu se
 // charger, le jeu tourne quand même : les appels ne font rien.
-const rum = window.rum ?? { api() {}, temps() {}, chrono: () => () => {}, vue() {} };
+const rum = window.rum ?? { api() {}, temps() {}, chrono: () => () => {}, vue() {}, passages: () => 0 };
 
 const app = {
   me: null,
@@ -53,6 +53,9 @@ async function api(path, { method = 'GET', body } = {}) {
   try {
     res = await fetch(path, {
       method,
+      // Un appel au serveur passe devant les tuiles de carte en attente : sur
+      // un réseau lent, une réponse ne doit pas patienter derrière la carte.
+      priority: 'high',
       credentials: 'same-origin',
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined,
@@ -393,6 +396,7 @@ function ensureGameMap() {
       mapDrawn();
       sinceOpening();
     });
+    watchMapLag(app.map);
     app.mapReady = new Promise((resolve) => {
       app.map.once('style.load', () => {
         styleLoaded();
@@ -437,6 +441,45 @@ function timeMap(name) {
     };
     app.map.once('idle', pendingMapTiming);
   });
+}
+
+// Temps que met la carte à se remettre à jour après un geste du joueur :
+// du dernier zoom ou déplacement jusqu'à l'affichage de toutes les tuiles.
+// Seul le pire délai de chaque lieu est gardé, envoyé avec la réponse. Si le
+// joueur valide pendant que la carte charge encore, l'attente en cours compte.
+const mapLag = { byPlayer: false, since: null, hidden: 0, worst: 0 };
+
+function watchMapLag(map) {
+  // Un geste du joueur se reconnaît sur la carte elle-même : molette, doigt,
+  // souris, clavier. Les mouvements que le jeu déclenche seul (retour à la
+  // vue du monde, cadrage de la réponse) ne passent pas par là.
+  for (const type of ['wheel', 'pointerdown', 'touchstart', 'keydown']) {
+    map.getContainer().addEventListener(type, () => { mapLag.byPlayer = true; }, { capture: true, passive: true });
+  }
+  map.on('moveend', () => {
+    if (!mapLag.byPlayer) return;
+    mapLag.byPlayer = false;
+    if (app.phase !== 'guess') return;
+    mapLag.since = performance.now();
+    mapLag.hidden = rum.passages();
+  });
+  map.on('idle', () => settleMapLag());
+}
+
+function settleMapLag() {
+  if (mapLag.since === null) return;
+  // Un passage de l'onglet à l'arrière-plan fausse la durée : écartée.
+  if (rum.passages() === mapLag.hidden) mapLag.worst = Math.max(mapLag.worst, performance.now() - mapLag.since);
+  mapLag.since = null;
+}
+
+function reportMapLag() {
+  settleMapLag();
+  if (mapLag.worst > 0) rum.temps('carte_a_jour', mapLag.worst);
+  mapLag.worst = 0;
+  // Poser la punaise est un geste sans mouvement de carte : il ne doit pas
+  // faire compter le retour à la vue du monde du lieu suivant.
+  mapLag.byPlayer = false;
 }
 
 // Un tiret par lieu, comme un marquage au sol. Les 3 derniers sont les bonus.
@@ -597,6 +640,7 @@ async function submitGuess({ timeUp = false } = {}) {
   if (app.busy || app.phase !== 'guess' || (!app.draft && !timeUp)) return;
   app.busy = true;
   stopSpeedGauge();
+  reportMapLag();
   $('primary').disabled = true;
   // wrap() ramène la longitude entre -180 et 180 si la carte a été déroulée.
   const pos = app.draft ? app.draft.getLngLat().wrap() : null;

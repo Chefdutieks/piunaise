@@ -67,6 +67,8 @@ Un pin déjà sorti dans une partie ne se supprime pas, il se désactive, pour g
 
 La carte de jeu est dessinée dans le navigateur à partir de tuiles vectorielles OpenFreeMap, avec un style sans aucun nom de lieu. Le serveur garde chaque tuile sur disque dans `data/tiles` après le premier téléchargement, et précharge la vue du monde au démarrage. `TILE_CACHE_MAX_MB` plafonne la taille du cache.
 
+Le serveur retire de chaque tuile les couches que le jeu ne dessine pas (`slimTile` dans `src/tiles.js`). La couche des noms de lieux pèse à elle seule 60 à 97 % d'une tuile : une tuile du zoom 2 passe de 724 Ko à 37 Ko. La carte suit donc sur un réseau faible, et les noms des lieux à deviner ne voyagent plus jusqu'au navigateur. Une couche ajoutée au style doit aussi l'être à `TILE_LAYERS`, un test le vérifie.
+
 La page admin charge une carte avec noms de lieux directement chez OpenFreeMap.
 
 ## Données
@@ -238,7 +240,7 @@ La page mesure ce que le serveur ne voit pas, puis l'envoie par lots à `/api/ru
 | `rum_session` | Début d'une visite : joueur, appareil, navigateur, taille d'écran, type de réseau |
 | `rum_vital` | Indicateur du navigateur : `ttfb`, `fcp`, `lcp`, `cls`, `inp`, `chargement` |
 | `rum_api` | Durée et statut d'un appel au serveur, vus de la page. Le statut 0 veut dire aucune réponse |
-| `rum_temps` | Temps du jeu : `carte_style`, `carte_prete`, `ouverture_carte`, `lieu_pret`, `revelation_prete` |
+| `rum_temps` | Temps du jeu : `carte_style`, `carte_prete`, `ouverture_carte`, `lieu_pret`, `revelation_prete`, et `carte_a_jour`, le pire délai d'un lieu entre un geste du joueur et la carte entièrement redessinée |
 | `rum_vue` | Temps passé sur un écran, onglet au premier plan |
 | `rum_tache` | Blocages de la page de plus de 50 ms |
 

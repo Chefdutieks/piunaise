@@ -596,7 +596,8 @@ await scheduleBackups();
 setInterval(() => buckets.clear(), 3600e3).unref();
 
 initTileCache()
-  .then((bytes) => {
+  .then(({ bytes, rewritten }) => {
+    if (rewritten) console.log(`cache de tuiles : ${rewritten} tuiles allégées de leurs noms de lieux`);
     console.log(`cache de tuiles : ${(bytes / 1048576).toFixed(1)} Mo`);
     return warmTileCache();
   })

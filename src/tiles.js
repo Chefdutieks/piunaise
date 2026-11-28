@@ -1,13 +1,105 @@
 // Cache disque des tuiles de carte. La première demande d'une tuile la
 // télécharge chez le fournisseur, les suivantes sont servies depuis le disque.
+//
+// Une tuile du fournisseur contient tout ce qu'une carte peut dessiner, dont
+// le nom de chaque ville et de chaque lieu. Le jeu ne les affiche jamais,
+// puisqu'il s'agit de les deviner, et cette seule couche pèse 60 à 97 % de la
+// tuile. Le serveur ne garde donc que les couches que le jeu dessine : une
+// tuile du zoom 2 passe de 724 Ko à 37 Ko. Sur un téléphone au réseau faible,
+// c'est la différence entre une carte qui suit le doigt et une carte figée.
 
 import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { gzip } from 'node:zlib';
+import { gunzip, gzip } from 'node:zlib';
 import { config } from './config.js';
 
 const gzipAsync = promisify(gzip);
+const gunzipAsync = promisify(gunzip);
+
+// ---- Allègement ----------------------------------------------------------
+
+// Couches que le style du jeu dessine : les "source-layer" de gameStyle(),
+// dans public/app.js. Un test vérifie que les deux listes concordent.
+export const TILE_LAYERS = new Set(['boundary', 'building', 'landcover', 'landuse', 'park', 'transportation', 'water', 'waterway']);
+
+// Entier de taille variable du format protobuf : 7 bits par octet, le bit de
+// poids fort dit s'il en reste. Renvoie [valeur, position suivante].
+function readVarint(buf, pos) {
+  let value = 0;
+  for (let shift = 0; shift < 56; shift += 7) {
+    if (pos >= buf.length) throw new RangeError('tuile tronquée');
+    const byte = buf[pos++];
+    value += (byte & 0x7f) * 2 ** shift;
+    if (byte < 0x80) return [value, pos];
+  }
+  throw new RangeError('entier trop long');
+}
+
+// Nom d'une couche : son champ n°1. Les autres champs sont sautés.
+function layerName(layer) {
+  let pos = 0;
+  while (pos < layer.length) {
+    let key;
+    [key, pos] = readVarint(layer, pos);
+    const wire = key % 8;
+    if (wire === 0) [, pos] = readVarint(layer, pos);
+    else if (wire === 1) pos += 8;
+    else if (wire === 5) pos += 4;
+    else if (wire === 2) {
+      let length;
+      [length, pos] = readVarint(layer, pos);
+      if (pos + length > layer.length) throw new RangeError('couche tronquée');
+      if (Math.floor(key / 8) === 1) return layer.subarray(pos, pos + length).toString('utf8');
+      pos += length;
+    } else throw new RangeError('champ inconnu');
+  }
+  return '';
+}
+
+// Retire d'une tuile décompressée les couches que le jeu ne dessine pas.
+//
+// Une tuile est une suite de champs n°3, un par couche. La géométrie n'est
+// pas décodée : chaque couche gardée est recopiée telle quelle. Une tuile
+// dont la forme surprend est renvoyée intacte, car une carte trop lourde
+// vaut mieux qu'une carte cassée.
+export function slimTile(raw, keep = TILE_LAYERS) {
+  try {
+    const kept = [];
+    let dropped = false;
+    let pos = 0;
+    while (pos < raw.length) {
+      const start = pos;
+      let key;
+      let length;
+      [key, pos] = readVarint(raw, pos);
+      if (key % 8 !== 2) return raw;
+      [length, pos] = readVarint(raw, pos);
+      const end = pos + length;
+      if (end > raw.length) return raw;
+      if (Math.floor(key / 8) === 3 && !keep.has(layerName(raw.subarray(pos, end)))) dropped = true;
+      else kept.push(raw.subarray(start, end));
+      pos = end;
+    }
+    return dropped ? Buffer.concat(kept) : raw;
+  } catch {
+    return raw;
+  }
+}
+
+const isGzip = (buffer) => buffer[0] === 0x1f && buffer[1] === 0x8b;
+
+// Tuile telle qu'elle arrive ou telle qu'elle est sur le disque, compressée
+// ou non : renvoie la tuile allégée et compressée, ou un tampon vide s'il
+// n'y reste rien à dessiner. Le même tampon revient s'il n'y a rien à retirer.
+async function slimGzip(buffer) {
+  if (buffer.length === 0) return buffer;
+  const packed = isGzip(buffer);
+  const plain = packed ? await gunzipAsync(buffer) : buffer;
+  const slim = slimTile(plain);
+  if (slim.length === 0) return Buffer.alloc(0);
+  return slim === plain && packed ? buffer : gzipAsync(slim);
+}
 
 // Les tuiles vectorielles s'arrêtent au zoom 14 : au-delà, le navigateur
 // agrandit la tuile de niveau 14. Le cache reste donc borné.
@@ -38,9 +130,69 @@ async function folderSize(dir) {
   return total;
 }
 
+// Les tuiles gardées avant l'allègement sont entières. Elles sont réécrites
+// une fois, au premier démarrage de cette version. Ce fichier témoin dit que
+// c'est fait. Tant qu'il manque, une tuile lue sur le disque est allégée au
+// passage, pour qu'aucun joueur ne reçoive une tuile entière entre-temps.
+const SLIM_MARKER = join(cacheDir, '.allegees');
+let slimOnDisk = false;
+
+async function* cachedTiles(dir) {
+  let entries = [];
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) yield* cachedTiles(path);
+    else if (entry.name.endsWith('.pbf.gz')) yield path;
+  }
+}
+
+async function writeAtomic(path, buffer) {
+  // Écriture puis renommage : un lecteur ne voit jamais un fichier partiel.
+  const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;
+  await writeFile(tmp, buffer);
+  await rename(tmp, path);
+}
+
+// Renvoie le nombre de tuiles réécrites. Interrompue, la passe reprend au
+// démarrage suivant : alléger une tuile déjà allégée ne change rien.
+async function slimCache() {
+  try {
+    await stat(SLIM_MARKER);
+    slimOnDisk = true;
+    return 0;
+  } catch {
+    // Pas de témoin : la passe est à faire.
+  }
+  let rewritten = 0;
+  for await (const path of cachedTiles(cacheDir)) {
+    try {
+      const before = await readFile(path);
+      const after = await slimGzip(before);
+      if (after !== before) {
+        await writeAtomic(path, after);
+        rewritten += 1;
+      }
+    } catch (err) {
+      console.error(`cache de tuiles : ${path} non allégée (${err.message})`);
+    }
+  }
+  await mkdir(cacheDir, { recursive: true });
+  await writeFile(SLIM_MARKER, new Date().toISOString());
+  slimOnDisk = true;
+  return rewritten;
+}
+
+// Renvoie { bytes, rewritten } : la taille du cache, et le nombre de tuiles
+// allégées pendant ce démarrage.
 export async function initTileCache() {
+  const rewritten = await slimCache();
   cachedBytes = await folderSize(cacheDir);
-  return cachedBytes;
+  return { bytes: cachedBytes, rewritten };
 }
 
 export const tileCacheBytes = () => cachedBytes;
@@ -71,20 +223,14 @@ async function download(z, x, y) {
   const res = await fetch(url, { headers: USER_AGENT, signal: AbortSignal.timeout(15000) });
   if (res.status === 204 || res.status === 404) return Buffer.alloc(0);
   if (!res.ok) throw new Error(`fournisseur de tuiles : ${res.status}`);
-  const raw = Buffer.from(await res.arrayBuffer());
-  if (raw.length === 0) return raw;
-  const alreadyGzip = raw[0] === 0x1f && raw[1] === 0x8b;
-  return alreadyGzip ? raw : gzipAsync(raw);
+  return slimGzip(Buffer.from(await res.arrayBuffer()));
 }
 
 async function store(path, buffer) {
   // Cache plein : la tuile est servie mais pas gardée.
   if (cachedBytes + buffer.length > config.tiles.cacheMaxBytes) return;
   await mkdir(dirname(path), { recursive: true });
-  // Écriture puis renommage : un lecteur ne voit jamais un fichier partiel.
-  const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;
-  await writeFile(tmp, buffer);
-  await rename(tmp, path);
+  await writeAtomic(path, buffer);
   cachedBytes += buffer.length;
 }
 
@@ -96,9 +242,10 @@ export async function getTile(z, x, y) {
 
   const path = join(cacheDir, String(z), String(x), `${y}.pbf.gz`);
   try {
-    return { buffer: await readFile(path), cached: true };
+    const stored = await readFile(path);
+    return { buffer: slimOnDisk ? stored : await slimGzip(stored), cached: true };
   } catch {
-    // Absente du cache : on la télécharge.
+    // Absente du cache, ou illisible : on la télécharge.
   }
 
   const key = `${z}/${x}/${y}`;

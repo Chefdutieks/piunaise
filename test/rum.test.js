@@ -137,7 +137,7 @@ test('les noms que la page envoie sont ceux que le serveur accepte', () => {
   const sources = readFileSync(join(ROOT, 'public', 'app.js'), 'utf8') + readFileSync(join(ROOT, 'public', 'rum.js'), 'utf8');
   const sent = (pattern) => [...sources.matchAll(pattern)].map((match) => match[1]);
   const accepted = (event) => rumLines(batch([event]), about).dropped === 0;
-  for (const name of new Set([...sent(/rum\.chrono\('([a-z_]+)'/g), ...sent(/timeMap\('([a-z_]+)'\)/g)])) {
+  for (const name of new Set([...sent(/rum\.chrono\('([a-z_]+)'/g), ...sent(/timeMap\('([a-z_]+)'\)/g), ...sent(/rum\.temps\('([a-z_]+)'/g)])) {
     assert.ok(accepted({ t: 'temps', n: name, ms: 10 }), `temps "${name}" envoyé par la page mais refusé par le serveur`);
   }
   for (const name of new Set([...sent(/rum\.vue\('([a-z_]+)'\)/g), ...sent(/(?:welcome|game|admin): '([a-z_]+)'/g)])) {

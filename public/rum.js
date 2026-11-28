@@ -25,7 +25,7 @@
   const QUEUE_MAX = 240;       // au-delà, les mesures les plus anciennes restent, les nouvelles sont perdues
   const FLUSH_EVERY_MS = 30_000;
 
-  const noop = { api() {}, temps() {}, chrono: () => () => {}, vue() {} };
+  const noop = { api() {}, temps() {}, chrono: () => () => {}, vue() {}, passages: () => 0 };
   window.rum = noop;
   if (!window.performance?.now || !window.crypto?.getRandomValues) return;
 
@@ -226,6 +226,10 @@
         window.rum.temps(name, performance.now() - since);
       };
     },
+
+    // Nombre de passages de l'onglet à l'arrière-plan depuis l'ouverture.
+    // Deux lectures égales : l'onglet est resté au premier plan entre elles.
+    passages: () => hiddenCount,
 
     // Le joueur change d'écran.
     vue(name) {

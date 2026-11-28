@@ -4,6 +4,22 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
+## [0.2.6] - 2026-11-28
+
+### Corrigé
+
+- La carte ne suivait pas sur un réseau faible. Un joueur sur iPhone a attendu sa carte pendant le lieu "Libreville", et a mis 18,6 secondes à répondre contre 5 à 6 pour les autres. Chaque tuile transportait le nom de toutes les villes et de tous les lieux, que le jeu n'affiche jamais : cette couche pesait 60 à 97 % de la tuile. Le serveur ne garde plus que les couches que le jeu dessine. Une tuile du zoom 2 passe de 724 Ko à 37 Ko, et le trajet de la vue du monde jusqu'au Gabon d'environ 2,8 Mo à 0,3 Mo.
+- Les tuiles déjà en cache sur le serveur sont allégées une fois, au premier démarrage de cette version.
+- Un appel au serveur passe devant les tuiles en attente. Sur un réseau lent, une réponse ne patiente plus derrière le chargement de la carte.
+
+### Ajouté
+
+- Mesure `carte_a_jour` : pour chaque lieu, le pire délai entre un geste du joueur sur la carte et la carte entièrement redessinée.
+
+### Modifié
+
+- Les noms des lieux ne voyagent plus jusqu'au navigateur. Ils n'étaient pas affichés, mais un joueur curieux pouvait les lire dans les tuiles.
+
 ## [0.2.5] - 2026-11-28
 
 ### Corrigé
