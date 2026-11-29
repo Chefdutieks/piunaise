@@ -4,6 +4,12 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
+## [Non publié]
+
+### Corrigé
+
+- Deux mesures prises dans le navigateur comptaient l'absence du joueur. Le 28 novembre, une révélation a été mesurée à 53 secondes et un envoi de réponse à 15,9 secondes. Le joueur avait quitté le jeu, et le compte à rebours avait répondu à sa place. Une durée n'est plus gardée que si l'onglet est resté au premier plan du début à la fin. La règle vaut pour les temps du jeu et pour les appels au serveur, qui n'avaient aucune protection.
+
 ## [0.2.7] - 2026-11-29
 
 ### Corrigé

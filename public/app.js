@@ -8,7 +8,7 @@ const number = new Intl.NumberFormat('fr-FR');
 
 // Mesures de performance, posées par rum.js. Si ce fichier n'a pas pu se
 // charger, le jeu tourne quand même : les appels ne font rien.
-const rum = window.rum ?? { api() {}, temps() {}, chrono: () => () => {}, vue() {}, passages: () => 0 };
+const rum = window.rum ?? { appel: () => () => {}, temps() {}, chrono: () => () => {}, vue() {}, auPremierPlan: () => () => true };
 
 const app = {
   me: null,
@@ -48,7 +48,9 @@ function h(tag, props = {}, ...children) {
 }
 
 async function api(path, { method = 'GET', body } = {}) {
-  const started = performance.now();
+  // La durée de l'appel, vue d'ici. rum.js l'écarte si le joueur quitte le
+  // jeu entre le départ et la réponse.
+  const measured = rum.appel(path);
   let res;
   try {
     res = await fetch(path, {
@@ -64,7 +66,7 @@ async function api(path, { method = 'GET', body } = {}) {
     // Aucune réponse : réseau coupé ou délai dépassé. Noté avec le statut 0.
     // Le message du navigateur ("Load failed", "Failed to fetch") ne dit rien
     // au joueur : il est remplacé.
-    rum.api(path, 0, performance.now() - started);
+    measured(0);
     throw Object.assign(new Error('Connexion impossible. Vérifie ton réseau, puis réessaie.'), { status: 0 });
   }
   let data = null;
@@ -73,7 +75,7 @@ async function api(path, { method = 'GET', body } = {}) {
   } catch {
     // Réponse sans JSON : traitée comme une erreur réseau ci-dessous.
   }
-  rum.api(path, res.status, performance.now() - started);
+  measured(res.status);
   if (!res.ok) throw Object.assign(new Error(data?.error || 'Le serveur ne répond pas.'), { status: res.status });
   return data;
 }
@@ -447,7 +449,7 @@ function timeMap(name) {
 // du dernier zoom ou déplacement jusqu'à l'affichage de toutes les tuiles.
 // Seul le pire délai de chaque lieu est gardé, envoyé avec la réponse. Si le
 // joueur valide pendant que la carte charge encore, l'attente en cours compte.
-const mapLag = { byPlayer: false, since: null, hidden: 0, worst: 0 };
+const mapLag = { byPlayer: false, since: null, stayed: null, worst: 0 };
 
 function watchMapLag(map) {
   // Un geste du joueur se reconnaît sur la carte elle-même : molette, doigt,
@@ -461,7 +463,7 @@ function watchMapLag(map) {
     mapLag.byPlayer = false;
     if (app.phase !== 'guess') return;
     mapLag.since = performance.now();
-    mapLag.hidden = rum.passages();
+    mapLag.stayed = rum.auPremierPlan();
   });
   map.on('idle', () => settleMapLag());
 }
@@ -469,7 +471,7 @@ function watchMapLag(map) {
 function settleMapLag() {
   if (mapLag.since === null) return;
   // Un passage de l'onglet à l'arrière-plan fausse la durée : écartée.
-  if (rum.passages() === mapLag.hidden) mapLag.worst = Math.max(mapLag.worst, performance.now() - mapLag.since);
+  if (mapLag.stayed()) mapLag.worst = Math.max(mapLag.worst, performance.now() - mapLag.since);
   mapLag.since = null;
 }
 

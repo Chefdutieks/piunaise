@@ -25,7 +25,7 @@
   const QUEUE_MAX = 240;       // au-delà, les mesures les plus anciennes restent, les nouvelles sont perdues
   const FLUSH_EVERY_MS = 30_000;
 
-  const noop = { api() {}, temps() {}, chrono: () => () => {}, vue() {}, passages: () => 0 };
+  const noop = { appel: () => () => {}, temps() {}, chrono: () => () => {}, vue() {}, auPremierPlan: () => () => true };
   window.rum = noop;
   if (!window.performance?.now || !window.crypto?.getRandomValues) return;
 
@@ -35,13 +35,24 @@
 
   // ---- Temps passé au premier plan ---------------------------------------
 
-  // Un onglet masqué ne dessine plus rien : une durée qui chevauche un
-  // passage à l'arrière-plan ne mesure pas le jeu, elle est écartée.
+  // Un onglet masqué ne dessine plus rien, et le téléphone le ralentit : une
+  // durée qui touche un passage à l'arrière-plan ne mesure pas le jeu, elle
+  // est écartée.
   let hiddenAt = document.hidden ? 0 : null;
   let hiddenTotal = 0;
   let hiddenCount = document.hidden ? 1 : 0;
   const everHidden = () => hiddenCount > 0;
   const visibleNow = () => performance.now() - hiddenTotal - (hiddenAt === null ? 0 : performance.now() - hiddenAt);
+
+  // Rend une fonction qui dit si l'onglet est resté au premier plan depuis
+  // cet appel. Le compteur seul ne suffit pas : il ne bouge pas quand la
+  // mesure démarre onglet déjà masqué, ce que fait le compte à rebours d'un
+  // lieu en envoyant la réponse d'un joueur parti.
+  function foreground() {
+    const hiddenAtStart = document.hidden;
+    const before = hiddenCount;
+    return () => !hiddenAtStart && hiddenCount === before;
+  }
 
   // ---- File d'attente ----------------------------------------------------
 
@@ -201,10 +212,16 @@
   // ---- Ce que app.js appelle ----------------------------------------------
 
   window.rum = {
-    // Un appel au serveur vient de finir. statut 0 : aucune réponse reçue.
-    api(path, status, ms) {
+    // Un appel au serveur part. Renvoie la fonction à appeler quand il finit,
+    // avec son statut : 0 si aucune réponse n'est venue. L'appel n'est pas
+    // noté si l'onglet a été masqué entre-temps.
+    appel(path) {
       const clean = String(path).split('?')[0];
-      if (clean !== ENDPOINT) push({ t: 'api', c: clean, s: status, ms, v: view });
+      const since = performance.now();
+      const stayed = foreground();
+      return (status) => {
+        if (clean !== ENDPOINT && stayed()) push({ t: 'api', c: clean, s: status, ms: performance.now() - since, v: view });
+      };
     },
 
     // Un temps propre au jeu, déjà mesuré.
@@ -213,23 +230,23 @@
     },
 
     // Lance un chronomètre et renvoie la fonction qui l'arrête. La durée est
-    // écartée si l'onglet est passé à l'arrière-plan entre-temps.
+    // écartée si l'onglet a été masqué entre-temps.
     // origin : 0 pour compter depuis l'ouverture de la page.
     chrono(name, origin) {
       const since = origin ?? performance.now();
-      const hiddenBefore = hiddenCount;
+      const stayed = foreground();
       let done = false;
       return () => {
         if (done) return;
         done = true;
-        if (hiddenCount !== hiddenBefore || (origin === 0 && everHidden())) return;
+        if (!stayed() || (origin === 0 && everHidden())) return;
         window.rum.temps(name, performance.now() - since);
       };
     },
 
-    // Nombre de passages de l'onglet à l'arrière-plan depuis l'ouverture.
-    // Deux lectures égales : l'onglet est resté au premier plan entre elles.
-    passages: () => hiddenCount,
+    // Pour une durée que app.js chronomètre lui-même : rend une fonction qui
+    // dit si l'onglet est resté au premier plan depuis cet appel.
+    auPremierPlan: foreground,
 
     // Le joueur change d'écran.
     vue(name) {
