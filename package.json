@@ -1,6 +1,6 @@
 {
   "name": "punaise",
-  "version": "0.2.7",
+  "version": "0.3.0",
   "description": "Jeu de géographie quotidien : 10 lieux à épingler sur la carte.",
   "private": true,
   "type": "module",
