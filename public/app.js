@@ -991,7 +991,8 @@ async function onGuest(event) {
   await sendOnce(event.currentTarget, async () => {
     try {
       app.me = (await api('/api/guest', { method: 'POST', body: { pseudo: $('pseudoInput').value } })).user;
-      await showGame();
+      // Comme tout joueur qui arrive : par le sas, pas droit dans un lieu.
+      await enterDaily();
     } catch (err) {
       toast(err.message);
     }

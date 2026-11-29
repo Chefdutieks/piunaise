@@ -4,6 +4,12 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
+## [0.3.1] - 2026-11-29
+
+### Corrigé
+
+- Un invité qui vient de choisir son pseudo arrive lui aussi dans le sas. En 0.3.0, sa partie commençait dès l'appui sur "Jouer", sans lui laisser choisir son moment.
+
 ## [0.3.0] - 2026-11-29
 
 ### Ajouté
