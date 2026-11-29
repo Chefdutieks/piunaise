@@ -197,18 +197,80 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .lead { font-size: 20px; font-weight: 700; line-height: 1.25; }
 .welcome .btn.outline { align-self: flex-start; }
 
-/* ---- Départ : le numéro de la partie à la place du nom ----------------- */
+/* ---- Sas : la carte derrière un hublot --------------------------------- */
 
-/* Même gabarit que le score de fin de partie : les trois écrans à aplat de
-   laiton portent chacun une seule chose en très grand. */
-.start-number { font-size: clamp(92px, 24vw, 168px); font-weight: 800; font-stretch: 75%; line-height: 0.86; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+/* Le joueur connecté attend ici et lance la partie quand il veut. La porte
+   est un aplat de laiton. Le rond qui y est découpé montre la vraie carte du
+   jeu, qui tourne lentement. À l'appui, le rond s'ouvre sur toute la page. */
+main { position: relative; }
+.airlock {
+  --surface: var(--laiton);
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 22px;
+  padding: 26px 20px 32px;
+  background: var(--laiton);
+}
+/* Même gabarit que le score de fin de partie : chaque écran à aplat de
+   laiton porte une seule chose en très grand. */
+.start-number { font-size: clamp(76px, 21vw, 168px); font-weight: 800; font-stretch: 75%; line-height: 0.86; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.airlock h1 { margin-top: 10px; font-size: clamp(24px, 5.6vw, 40px); font-weight: 700; font-stretch: 75%; line-height: 1.05; }
+/* L'emplacement du hublot, à la couleur de la mer : la carte vient s'y
+   poser, et rien ne clignote avant qu'elle soit là. */
+.porthole { flex: none; align-self: center; width: min(64vw, 34dvh, 420px); aspect-ratio: 1; padding: 0; border: 0; border-radius: 50%; background: #a9cfe8; cursor: pointer; }
+.airlock-body { width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 12px; }
+.airlock .note { color: var(--encre); }
 /* Le bouton qui lance le chrono : toute la largeur sous le pouce sur un
    téléphone, à sa taille sur un grand écran. */
-.start .btn.primary { padding-block: 15px; font-size: 18px; }
-.start-board { font-size: 16px; line-height: 1.45; }
+.airlock .btn.primary { padding-block: 15px; font-size: 18px; }
+/* La partie d'essai, un cran en dessous : elle ne doit pas se prendre pour
+   le bouton du jour. */
+.airlock .btn.outline { margin-top: 10px; }
+.start-board { margin-top: 6px; font-size: 15px; font-weight: 600; line-height: 1.4; }
 .start-board:empty { display: none; }
-@media (min-width: 900px) {
-  .start .btn.primary { align-self: flex-start; min-width: 240px; }
+
+/* La partie réduite à sa carte, sans panneau ni boutons. */
+.game.bare > :not(.map-wrap) { display: none; }
+.game.bare .legend, .game.bare .maplibregl-control-container { display: none; }
+/* La partie posée sur le sas et découpée en rond. Elle ne reçoit aucun
+   geste : un appui dans le rond atteint l'emplacement du hublot, dessous.
+   Le nom diffère de .porthole, qui donne sa taille à l'emplacement. */
+.game.windowed {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  clip-path: circle(var(--hole-r, 0px) at var(--hole-x, 50%) var(--hole-y, 50%));
+}
+.game.windowed.opening {
+  clip-path: circle(150vmax at var(--hole-x, 50%) var(--hole-y, 50%));
+  transition: clip-path 560ms cubic-bezier(0.6, 0, 0.9, 0.4);
+}
+.airlock.opening > * { opacity: 0; transition: opacity 160ms linear; }
+
+/* Dès qu'il y a la place : le texte à gauche, le hublot à droite. */
+@media (min-width: 720px) {
+  .airlock {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "tete hublot" "corps hublot";
+    align-content: center;
+    align-items: center;
+    column-gap: 5vw;
+    row-gap: 30px;
+    padding: 6vh 6vw;
+  }
+  .airlock-head { grid-area: tete; align-self: end; }
+  .airlock-body { grid-area: corps; align-self: start; }
+  .porthole { grid-area: hublot; width: min(40vw, 68dvh, 620px); }
+  .airlock .btn.primary, .airlock .btn.outline { align-self: flex-start; min-width: 240px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .game.windowed.opening, .airlock.opening > * { transition: none; }
 }
 
 /* ---- Connexion par un fournisseur ------------------------------------- */

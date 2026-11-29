@@ -8,12 +8,14 @@ Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mine
 
 ### Ajouté
 
-- Écran de départ. Un joueur connecté qui arrive sur le site voit le numéro de la partie du jour, sa date et un bouton "Commencer la partie". Avant, le premier lieu s'affichait dès l'arrivée et ses 30 secondes couraient déjà. Le même écran propose "Reprendre la partie" à un joueur qui revient entre deux lieux, et prévient quand un lieu resté ouvert trop longtemps vaut zéro. Il dit aussi combien de joueurs ont terminé la partie du jour et qui mène.
-- Une page rechargée en plein lieu retourne droit à la partie. Le chrono court, l'écran de départ ne s'interpose pas.
+- Un sas avant la partie. Un joueur connecté qui arrive sur le site voit le numéro de la partie du jour, sa date et un bouton "Commencer la partie". Avant, le premier lieu s'affichait dès l'arrivée et ses 30 secondes couraient déjà. Le sas propose "Reprendre la partie" à un joueur qui revient entre deux lieux, et prévient quand un lieu resté ouvert trop longtemps vaut zéro. Il dit aussi combien de joueurs ont terminé la partie du jour et qui mène.
+- Dans le sas, un hublot rond montre la carte du jeu, qui fait le tour du monde en deux minutes. À l'appui, le hublot s'ouvre sur toute la page, puis le premier lieu arrive. Le chrono ne démarre qu'après l'ouverture. La carte se charge pendant l'attente, et plus pendant les 30 secondes du premier lieu.
+- Le sas propose aussi "Jouer une partie d'essai", la même que sur l'écran de résultat : 10 autres lieux, hors classement, pour s'échauffer avant la partie du jour. À la fin, "Revenir à la partie du jour" ramène dans le sas.
+- Une page rechargée en plein lieu retourne droit à la partie. Le chrono court, le sas ne s'interpose pas.
 
 ### Modifié
 
-- À minuit, la nouvelle partie attend sur l'écran de départ. Avant, elle s'ouvrait seule à la place du résultat de la veille, et un onglet resté ouvert pouvait perdre le premier lieu du lendemain.
+- À minuit, la nouvelle partie attend dans le sas. Avant, elle s'ouvrait seule à la place du résultat de la veille, et un onglet resté ouvert pouvait perdre le premier lieu du lendemain.
 
 ### Corrigé
 

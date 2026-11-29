@@ -63,19 +63,26 @@
       </div>
     </section>
 
-    <!-- Départ : le joueur est connu, la partie du jour attend qu'il la lance
-         ou la reprenne. Rien n'est dévoilé, aucun chrono ne tourne ici. -->
-    <section class="welcome start" id="start" hidden>
-      <div class="welcome-hero">
+    <!-- Sas : le joueur est connu, la partie du jour attend qu'il la lance ou
+         la reprenne. Rien n'est dévoilé, aucun chrono ne tourne ici. La
+         section de la partie est affichée par-dessus, découpée en rond : le
+         hublot montre la vraie carte du jeu, déjà chargée. -->
+    <section class="airlock" id="start" hidden>
+      <div class="airlock-head">
         <p class="start-number" id="startNumber"></p>
         <h1 id="startTitle"></h1>
       </div>
-      <div class="welcome-body">
+      <!-- Emplacement du hublot. Un appui dessus lance la partie, comme le
+           bouton : le clavier et les lecteurs d'écran passent par le bouton. -->
+      <button class="porthole" id="startPorthole" type="button" tabindex="-1" aria-hidden="true"></button>
+      <div class="airlock-body">
         <p class="lead" id="startLead"></p>
-        <div class="stack">
-          <button class="btn primary" id="startBtn" type="button">Commencer la partie</button>
-          <p class="note" id="startNote"></p>
-        </div>
+        <button class="btn primary" id="startBtn" type="button">Commencer la partie</button>
+        <p class="note" id="startNote"></p>
+        <!-- La même partie d'essai que sur l'écran de résultat, pour
+             s'échauffer avant la partie du jour. -->
+        <button class="btn outline" id="startPracticeBtn" type="button">Jouer une partie d'essai</button>
+        <p class="note" id="startPracticeNote"></p>
         <p class="start-board" id="startBoard"></p>
       </div>
     </section>

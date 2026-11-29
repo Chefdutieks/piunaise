@@ -399,6 +399,10 @@ function ensureGameMap() {
       sinceOpening();
     });
     watchMapLag(app.map);
+    // Derrière le hublot du sas, chaque glissement fini lance le suivant.
+    app.map.on('moveend', (event) => {
+      if (event.drift) driftStep();
+    });
     app.mapReady = new Promise((resolve) => {
       app.map.once('style.load', () => {
         styleLoaded();
@@ -760,7 +764,7 @@ function tickCountdown() {
 function showState(state) {
   app.daily = state;
   $('dailyNumber').textContent = state.practice ? 'essai' : `n°${state.number}`;
-  $('game').classList.remove('finished');
+  $('game').classList.remove('finished', 'bare');
   $('hero').hidden = true;
   $('recap').hidden = true;
   ensureGameMap();
@@ -778,12 +782,21 @@ async function loadDaily() {
   showState(await api(`/api/daily${query}`));
 }
 
-// Lance une partie d'essai : 10 nouveaux lieux, hors classement.
+// Ouvre une partie d'essai : 10 nouveaux lieux, hors classement. Le serveur
+// dévoile le premier et lance son chrono.
+async function openPractice() {
+  const state = await api('/api/practice', { method: 'POST', body: {} });
+  // Une relecture de l'aperçu encore en route ne doit plus rien afficher.
+  dailyEntry += 1;
+  app.practiceKey = state.date;
+  show('game');
+  showState(state);
+}
+
+// Bouton de l'écran de résultat.
 async function startPractice() {
   try {
-    const state = await api('/api/practice', { method: 'POST', body: {} });
-    app.practiceKey = state.date;
-    showState(state);
+    await openPractice();
   } catch (err) {
     toast(err.message);
   }
@@ -1289,7 +1302,13 @@ async function showAdmin() {
 const VIEW_NAMES = { welcome: 'accueil', start: 'depart', game: 'partie', admin: 'admin' };
 
 function show(view) {
-  for (const id of Object.keys(VIEW_NAMES)) $(id).hidden = id !== view;
+  // Le sas affiche aussi la partie, réduite à sa carte et découpée en rond.
+  // La carte reste seule à l'écran jusqu'à l'arrivée du premier lieu.
+  const airlock = view === 'start';
+  for (const id of Object.keys(VIEW_NAMES)) $(id).hidden = id !== view && !(airlock && id === 'game');
+  $('game').classList.toggle('windowed', airlock);
+  if (airlock) $('game').classList.add('bare');
+  else closeAirlock();
   rum.vue(VIEW_NAMES[view]);
 }
 
@@ -1316,7 +1335,77 @@ async function showGame() {
   await loadDaily();
 }
 
-// Écran de départ : où en est la partie du jour, et le bouton qui la lance.
+// ---- Sas ------------------------------------------------------------------
+
+// Derrière le hublot, la carte fait un tour du monde en deux minutes.
+const DRIFT_TURN_SECONDS = 120;
+// Durée de l'ouverture du hublot, la même que dans la feuille de style.
+const OPENING_MS = 560;
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Vrai tant que le joueur attend dans le sas. La carte ne tourne que là :
+// une carte qui se chargerait après son départ ne doit pas se mettre à
+// tourner sous sa punaise.
+let airlockOpen = false;
+let drifting = false;
+
+// Un quart de tour à vitesse constante. Les terres glissent vers l'est,
+// comme sur un globe qui tourne.
+function driftStep() {
+  if (!drifting) return;
+  const worldPixels = 512 * 2 ** app.map.getZoom();
+  app.map.panBy([-worldPixels / 4, 0], { duration: (DRIFT_TURN_SECONDS / 4) * 1000, easing: (t) => t }, { drift: true });
+}
+
+function startDrift() {
+  // MapLibre saute toute animation si le joueur a demandé moins de
+  // mouvement : la boucle tournerait alors à vide, sans jamais s'arrêter.
+  if (!airlockOpen || drifting || reducedMotion()) return;
+  drifting = true;
+  // Pas avant le premier dessin complet : les mesures carte_prete et
+  // ouverture_carte s'arrêtent sur le premier repos de la carte, et une
+  // carte qui tourne ne se repose pas.
+  if (app.map.loaded()) driftStep();
+  else app.map.once('idle', driftStep);
+}
+
+function closeAirlock() {
+  airlockOpen = false;
+  if (!drifting) return;
+  drifting = false;
+  app.map.stop();
+}
+
+// Pose le rond découpé dans la partie sur son emplacement dans le sas.
+function alignPorthole() {
+  if ($('start').hidden) return;
+  const hole = $('startPorthole').getBoundingClientRect();
+  const box = $('main').getBoundingClientRect();
+  const { style } = $('game');
+  style.setProperty('--hole-x', `${hole.left - box.left + hole.width / 2}px`);
+  style.setProperty('--hole-y', `${hole.top - box.top + hole.height / 2}px`);
+  style.setProperty('--hole-r', `${hole.width / 2}px`);
+}
+
+// La carte du jeu derrière le hublot : vue du monde, sans punaise. Elle se
+// charge ici, avant que le chrono du premier lieu ne compte.
+function showAirlockMap() {
+  airlockOpen = true;
+  $('game').classList.remove('finished');
+  alignPorthole();
+  ensureGameMap();
+  onMap(() => {
+    if (!airlockOpen) return;
+    app.map.resize();
+    // Sas déjà affiché et relu au retour sur l'onglet : la carte continue.
+    if (drifting) return;
+    drawPairs([]);
+    setBorders(true);
+    resetView(app.map);
+    startDrift();
+  });
+}
+
+// Sas : où en est la partie du jour, et le bouton qui la lance.
 function renderStart(state) {
   const limit = state.speed.limitSeconds;
   const begun = state.done.length > 0 || Boolean(state.running);
@@ -1336,6 +1425,7 @@ function renderStart(state) {
   $('startNote').textContent = state.running
     ? `Le lieu ${state.running.idx + 1} est resté ouvert plus de ${limit} secondes. Il vaut zéro.`
     : `Le chrono du ${begun ? 'lieu suivant' : 'premier lieu'} démarre quand tu appuies.`;
+  $('startPracticeNote').textContent = `${state.total} autres lieux, hors classement.`;
   $('startBtn').focus({ preventScroll: true });
 
   // Où en sont les autres joueurs aujourd'hui.
@@ -1343,6 +1433,8 @@ function renderStart(state) {
   $('startBoard').textContent = players === 0
     ? 'Personne n\'a encore terminé la partie du jour.'
     : `${players} ${players > 1 ? 'joueurs ont' : 'joueur a'} terminé la partie du jour. ${leader.pseudo} mène avec ${fmtPoints(leader.score)}.`;
+  // Après les textes : leur hauteur décide de la place du hublot.
+  showAirlockMap();
 }
 
 // Entrée dans la partie du jour. Demander l'état complet dévoile un lieu et
@@ -1368,16 +1460,49 @@ async function enterDaily() {
   }
 }
 
-async function onStart() {
-  $('startBtn').disabled = true;
-  try {
-    await showGame();
-  } catch (err) {
-    show('start');
-    toast(err.message);
-  } finally {
-    $('startBtn').disabled = false;
+// Le joueur quitte le sas pour une partie. Le hublot s'ouvre sur toute la
+// page pendant que la carte revient à la vue du monde, puis seulement open()
+// appelle le serveur : les 30 secondes du lieu ne paient pas l'animation.
+let leavingAirlock = false;
+async function leaveAirlock(open) {
+  if (leavingAirlock) return;
+  leavingAirlock = true;
+  const buttons = [$('startBtn'), $('startPracticeBtn')];
+  for (const button of buttons) button.disabled = true;
+  // Une relecture de l'aperçu encore en route ne doit plus rien afficher.
+  dailyEntry += 1;
+  closeAirlock();
+  if (!reducedMotion()) {
+    $('start').classList.add('opening');
+    $('game').classList.add('opening');
+    onMap(() => app.map.easeTo({ ...worldView(), duration: OPENING_MS }));
+    await new Promise((resolve) => { setTimeout(resolve, OPENING_MS); });
   }
+  try {
+    await open();
+  } catch (err) {
+    toast(err.message);
+    // Le sas revient, relu sur le serveur si celui-ci répond.
+    show('start');
+    showAirlockMap();
+    enterDaily().catch(() => {});
+  } finally {
+    $('start').classList.remove('opening');
+    $('game').classList.remove('opening');
+    for (const button of buttons) button.disabled = false;
+    leavingAirlock = false;
+  }
+}
+
+// La partie du jour, par le bouton ou par le hublot.
+function onStart() {
+  return leaveAirlock(() => showGame());
+}
+
+// Une partie d'essai avant la partie du jour. À la fin, "Revenir à la partie
+// du jour" ramène dans le sas.
+function onStartPractice() {
+  return leaveAirlock(() => openPractice());
 }
 
 async function route() {
@@ -1401,6 +1526,13 @@ function wire() {
   app.resetRenameState = watchPseudo('renameInput', 'renameState');
   $('backBtn').addEventListener('click', backToDaily);
   $('startBtn').addEventListener('click', onStart);
+  $('startPorthole').addEventListener('click', onStart);
+  $('startPracticeBtn').addEventListener('click', onStartPractice);
+  // Le rond suit son emplacement quand le sas change de taille, quand la
+  // police arrive et quand le joueur fait défiler la page.
+  const follow = new ResizeObserver(alignPorthole);
+  for (const element of [$('start'), ...$('start').children]) follow.observe(element);
+  $('start').addEventListener('scroll', alignPorthole, { passive: true });
   $('openBoard').addEventListener('click', openBoard);
   $('openAccount').addEventListener('click', openAccount);
   $('guestForm').addEventListener('submit', onGuest);

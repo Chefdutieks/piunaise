@@ -45,6 +45,9 @@ test('la partie du jour ne s\'ouvre pas sans que le joueur l\'ait demandé', () 
 
   assert.deepEqual(callers('loadDaily'), ['onPrimary', 'showGame', 'submitGuess']);
   assert.deepEqual(callers('showGame'), ['enterDaily', 'onGuest', 'onStart']);
+  // Une partie d'essai dévoile aussi son premier lieu : deux boutons y mènent,
+  // celui du sas et celui de l'écran de résultat.
+  assert.deepEqual(callers('openPractice'), ['onStartPractice', 'startPractice']);
   // Arrivée sur le site, minuit qui passe, retour d'une partie d'essai,
   // retour sur l'onglet : tout passe par l'aperçu.
   for (const name of ['route', 'tickCountdown', 'backToDaily', 'wire']) {
