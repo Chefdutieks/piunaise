@@ -6,6 +6,15 @@ Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mine
 
 ## [Non publié]
 
+### Ajouté
+
+- Écran de départ. Un joueur connecté qui arrive sur le site voit le numéro de la partie du jour, sa date et un bouton "Commencer la partie". Avant, le premier lieu s'affichait dès l'arrivée et ses 30 secondes couraient déjà. Le même écran propose "Reprendre la partie" à un joueur qui revient entre deux lieux, et prévient quand un lieu resté ouvert trop longtemps vaut zéro. Il dit aussi combien de joueurs ont terminé la partie du jour et qui mène.
+- Une page rechargée en plein lieu retourne droit à la partie. Le chrono court, l'écran de départ ne s'interpose pas.
+
+### Modifié
+
+- À minuit, la nouvelle partie attend sur l'écran de départ. Avant, elle s'ouvrait seule à la place du résultat de la veille, et un onglet resté ouvert pouvait perdre le premier lieu du lendemain.
+
 ### Corrigé
 
 - Deux mesures prises dans le navigateur comptaient l'absence du joueur. Le 28 novembre, une révélation a été mesurée à 53 secondes et un envoi de réponse à 15,9 secondes. Le joueur avait quitté le jeu, et le compte à rebours avait répondu à sa place. Une durée n'est plus gardée que si l'onglet est resté au premier plan du début à la fin. La règle vaut pour les temps du jeu et pour les appels au serveur, qui n'avaient aucune protection.

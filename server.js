@@ -385,7 +385,20 @@ const routes = [
     const user = requireUser(ctx);
     // ?partie=<clé> rouvre une partie d'essai du joueur, sinon la daily du jour.
     const key = ctx.url.searchParams.get('partie');
-    const state = await getState(user.id, key && ownsPractice(key, user.id) ? key : todayStr());
+    const date = key && ownsPractice(key, user.id) ? key : todayStr();
+    // ?apercu=1 : où en est le joueur, sans rien dévoiler. Aucun chrono ne
+    // démarre. C'est ce que lit l'écran de départ.
+    if (ctx.url.searchParams.has('apercu')) {
+      const state = await getState(user.id, date, { open: false });
+      // Où en sont les autres joueurs aujourd'hui. Lu ici plutôt que par
+      // /api/leaderboard, qui note chaque appel comme une consultation du
+      // classement par le joueur.
+      const { rows } = await leaderboard('day', todayStr(), user.id);
+      const leader = rows[0] ? { pseudo: rows[0].pseudo, score: rows[0].score } : null;
+      sendJson(ctx.res, 200, { ...state, board: { players: rows.length, leader } });
+      return;
+    }
+    const state = await getState(user.id, date);
     // Un lieu affiché pour la première fois. Un rechargement de page le
     // retrouve déjà ouvert, et ne compte pas.
     if (state.current?.firstShown) {

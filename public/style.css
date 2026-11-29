@@ -197,6 +197,20 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .lead { font-size: 20px; font-weight: 700; line-height: 1.25; }
 .welcome .btn.outline { align-self: flex-start; }
 
+/* ---- Départ : le numéro de la partie à la place du nom ----------------- */
+
+/* Même gabarit que le score de fin de partie : les trois écrans à aplat de
+   laiton portent chacun une seule chose en très grand. */
+.start-number { font-size: clamp(92px, 24vw, 168px); font-weight: 800; font-stretch: 75%; line-height: 0.86; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+/* Le bouton qui lance le chrono : toute la largeur sous le pouce sur un
+   téléphone, à sa taille sur un grand écran. */
+.start .btn.primary { padding-block: 15px; font-size: 18px; }
+.start-board { font-size: 16px; line-height: 1.45; }
+.start-board:empty { display: none; }
+@media (min-width: 900px) {
+  .start .btn.primary { align-self: flex-start; min-width: 240px; }
+}
+
 /* ---- Connexion par un fournisseur ------------------------------------- */
 
 .signin { display: flex; flex-direction: column; gap: 8px; }

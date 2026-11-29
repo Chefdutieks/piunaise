@@ -366,21 +366,28 @@ const reveal = (pin, guess) => ({
 });
 
 // État de la partie du jour. Avec open = true, le pin suivant est dévoilé
-// et son chrono démarre côté serveur.
+// et son chrono démarre côté serveur. Avec open = false, rien n'est dévoilé
+// et aucun chrono ne démarre : running dit seulement si un lieu déjà affiché
+// attend sa réponse, et depuis combien de secondes.
 export async function getState(userId, date, { open = true } = {}) {
   const daily = await ensureDaily(date);
   const pins = await pinsFor(date);
   const guesses = await guessesStmt.all(userId, date);
   const done = guesses.map((g) => reveal(pins[g.idx], g));
   const finished = guesses.length >= pins.length;
+  const elapsedSince = (shownAt) => Math.max(0, (Date.now() - shownAt) / 1000);
   let current = null;
+  let running = null;
   if (!finished && open) {
     // Une ligne écrite : le lieu s'affiche pour la première fois. Aucune : le
     // joueur recharge sa page, le chrono court déjà.
     const { changes } = await markShownStmt.run(userId, date, guesses.length, Date.now());
     const shownAt = (await shownStmt.get(userId, date, guesses.length)).shown_at;
     // Temps déjà écoulé sur ce lieu : non nul après un rechargement de page.
-    current = { ...prompt(pins[guesses.length]), elapsedSeconds: Math.max(0, (Date.now() - shownAt) / 1000), firstShown: changes > 0 };
+    current = { ...prompt(pins[guesses.length]), elapsedSeconds: elapsedSince(shownAt), firstShown: changes > 0 };
+  } else if (!finished) {
+    const shown = await shownStmt.get(userId, date, guesses.length);
+    if (shown) running = { idx: guesses.length, elapsedSeconds: elapsedSince(shown.shown_at) };
   }
   return {
     date,
@@ -394,6 +401,7 @@ export async function getState(userId, date, { open = true } = {}) {
     seconds: done.reduce((sum, d) => sum + d.seconds, 0),
     done,
     current,
+    running,
     finished,
     nextInSeconds: secondsUntilNextDaily(),
   };

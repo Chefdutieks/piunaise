@@ -747,9 +747,9 @@ function tickCountdown() {
   if (app.phase !== 'finished') return;
   const left = Math.max(0, Math.round((app.nextAt - Date.now()) / 1000));
   if (left === 0) {
-    // Minuit passé : la nouvelle daily prend la place, même en partie d'essai.
-    app.practiceKey = null;
-    loadDaily().catch(() => {});
+    // Minuit passé : la nouvelle daily prend la place, même en partie
+    // d'essai. Elle attend sur l'écran de départ que le joueur la lance.
+    enterDaily().catch(() => {});
     return;
   }
   const part = (n) => String(n).padStart(2, '0');
@@ -790,8 +790,7 @@ async function startPractice() {
 }
 
 async function backToDaily() {
-  app.practiceKey = null;
-  await loadDaily().catch((err) => toast(err.message));
+  await enterDaily().catch((err) => toast(err.message));
 }
 
 // Signale au serveur un événement que seul le navigateur connaît. Un échec
@@ -1287,10 +1286,10 @@ async function showAdmin() {
 
 // ---- Navigation -----------------------------------------------------------
 
-const VIEW_NAMES = { welcome: 'accueil', game: 'partie', admin: 'admin' };
+const VIEW_NAMES = { welcome: 'accueil', start: 'depart', game: 'partie', admin: 'admin' };
 
 function show(view) {
-  for (const id of ['welcome', 'game', 'admin']) $(id).hidden = id !== view;
+  for (const id of Object.keys(VIEW_NAMES)) $(id).hidden = id !== view;
   rum.vue(VIEW_NAMES[view]);
 }
 
@@ -1305,10 +1304,80 @@ function showWelcome() {
   if (!canSignIn) $('pseudoInput').focus({ preventScroll: true });
 }
 
+// Numéro de la dernière entrée demandée dans la partie. Une réponse du
+// serveur arrivée après une demande plus récente est ignorée.
+let dailyEntry = 0;
+
+// Ouvre la partie : le lieu suivant est dévoilé et son chrono démarre.
 async function showGame() {
+  dailyEntry += 1;
   renderAccountChip();
   show('game');
   await loadDaily();
+}
+
+// Écran de départ : où en est la partie du jour, et le bouton qui la lance.
+function renderStart(state) {
+  const limit = state.speed.limitSeconds;
+  const begun = state.done.length > 0 || Boolean(state.running);
+  const date = fmtDate(state.date);
+  // Sans cela, le compte à rebours d'une partie finie la veille tournerait
+  // encore derrière cet écran.
+  app.phase = 'idle';
+  $('dailyNumber').textContent = '';
+  $('startNumber').textContent = `n°${state.number}`;
+  $('startTitle').textContent = date[0].toUpperCase() + date.slice(1);
+  $('startLead').textContent = begun
+    ? `Tu en es au lieu ${state.done.length + 1} sur ${state.total}, avec ${fmtPoints(state.score)}.`
+    : `${state.total} lieux à placer, ${limit} secondes pour chacun.`;
+  $('startBtn').textContent = begun ? 'Reprendre la partie' : 'Commencer la partie';
+  // Un lieu resté ouvert au-delà de la limite est perdu : le dire avant que
+  // le joueur ne le découvre en appuyant.
+  $('startNote').textContent = state.running
+    ? `Le lieu ${state.running.idx + 1} est resté ouvert plus de ${limit} secondes. Il vaut zéro.`
+    : `Le chrono du ${begun ? 'lieu suivant' : 'premier lieu'} démarre quand tu appuies.`;
+  $('startBtn').focus({ preventScroll: true });
+
+  // Où en sont les autres joueurs aujourd'hui.
+  const { players, leader } = state.board;
+  $('startBoard').textContent = players === 0
+    ? 'Personne n\'a encore terminé la partie du jour.'
+    : `${players} ${players > 1 ? 'joueurs ont' : 'joueur a'} terminé la partie du jour. ${leader.pseudo} mène avec ${fmtPoints(leader.score)}.`;
+}
+
+// Entrée dans la partie du jour. Demander l'état complet dévoile un lieu et
+// lance son chrono : la page regarde donc d'abord où en est le joueur, sans
+// rien ouvrir. Elle ne va droit à la partie que si celle-ci est finie, ou si
+// un lieu est déjà ouvert et que son chrono court encore.
+async function enterDaily() {
+  dailyEntry += 1;
+  const entry = dailyEntry;
+  renderAccountChip();
+  app.practiceKey = null;
+  const state = await api('/api/daily?apercu=1');
+  // Le joueur a lancé la partie pendant l'appel : sa demande passe devant.
+  if (entry !== dailyEntry) return;
+  if (state.finished) {
+    show('game');
+    showState(state);
+  } else if (state.running && state.running.elapsedSeconds < state.speed.limitSeconds) {
+    await showGame();
+  } else {
+    show('start');
+    renderStart(state);
+  }
+}
+
+async function onStart() {
+  $('startBtn').disabled = true;
+  try {
+    await showGame();
+  } catch (err) {
+    show('start');
+    toast(err.message);
+  } finally {
+    $('startBtn').disabled = false;
+  }
 }
 
 async function route() {
@@ -1319,7 +1388,7 @@ async function route() {
     toast('La page admin est réservée aux comptes autorisés.');
   }
   if (!app.me) return showWelcome();
-  return showGame();
+  return enterDaily();
 }
 
 function wire() {
@@ -1331,6 +1400,7 @@ function wire() {
   watchPseudo('pseudoInput', 'pseudoState');
   app.resetRenameState = watchPseudo('renameInput', 'renameState');
   $('backBtn').addEventListener('click', backToDaily);
+  $('startBtn').addEventListener('click', onStart);
   $('openBoard').addEventListener('click', openBoard);
   $('openAccount').addEventListener('click', openAccount);
   $('guestForm').addEventListener('submit', onGuest);
@@ -1371,11 +1441,18 @@ function wire() {
 
   setInterval(tickCountdown, 1000);
 
-  // Retour sur l'onglet après minuit : la daily a changé.
+  // Retour sur l'onglet. L'écran de départ se relit : la partie a pu changer
+  // à minuit ou avancer sur un autre appareil. En pleine partie, seul le
+  // passage de minuit compte.
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden || $('game').hidden || !app.daily || app.busy) return;
+    if (document.hidden || app.busy) return;
+    if (!$('start').hidden) {
+      enterDaily().catch(() => {});
+      return;
+    }
+    if ($('game').hidden || !app.daily) return;
     api('/api/me').then((me) => {
-      if (!app.daily.practice && me.today !== app.daily.date) loadDaily();
+      if (!app.daily.practice && me.today !== app.daily.date) enterDaily().catch(() => {});
     }).catch(() => {});
   });
 }

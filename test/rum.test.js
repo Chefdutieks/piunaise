@@ -140,7 +140,7 @@ test('les noms que la page envoie sont ceux que le serveur accepte', () => {
   for (const name of new Set([...sent(/rum\.chrono\('([a-z_]+)'/g), ...sent(/timeMap\('([a-z_]+)'\)/g), ...sent(/rum\.temps\('([a-z_]+)'/g)])) {
     assert.ok(accepted({ t: 'temps', n: name, ms: 10 }), `temps "${name}" envoyé par la page mais refusé par le serveur`);
   }
-  for (const name of new Set([...sent(/rum\.vue\('([a-z_]+)'\)/g), ...sent(/(?:welcome|game|admin): '([a-z_]+)'/g)])) {
+  for (const name of new Set([...sent(/rum\.vue\('([a-z_]+)'\)/g), ...sent(/(?:welcome|start|game|admin): '([a-z_]+)'/g)])) {
     assert.ok(accepted({ t: 'vue', n: name, ms: 1000 }), `écran "${name}" envoyé par la page mais refusé par le serveur`);
   }
   for (const name of new Set(sent(/t: 'vital', n: '([a-z]+)'/g))) {

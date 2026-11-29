@@ -103,6 +103,33 @@ test('temps écoulé : sans punaise le lieu vaut zéro, et une réponse hors dé
   await assert.rejects(game.submitGuess(guest.id, key, 3, 200, 0), /Position invalide/);
 });
 
+// L'écran de départ lit cet aperçu : il ne doit rien coûter au joueur.
+test('aperçu : rien n\'est dévoilé, aucun chrono ne démarre, un lieu déjà ouvert est signalé', async () => {
+  const guest = await auth.createGuest('Prudente');
+  const key = await game.startPractice(guest.id);
+  const [first] = await pinsOf(key);
+  const shownRows = async () => (await db.prepare('SELECT idx FROM progress WHERE user_id = ? AND date = ?').all(guest.id, key)).length;
+
+  // Avant le premier lieu : ni lieu, ni chrono, ni ligne écrite.
+  const before = await game.getState(guest.id, key, { open: false });
+  assert.deepEqual([before.current, before.running, before.finished, before.done.length], [null, null, false, 0]);
+  assert.equal(await shownRows(), 0, 'l\'aperçu a démarré un chrono');
+
+  // Le joueur ouvre le premier lieu : l'aperçu dit depuis quand il court.
+  await game.getState(guest.id, key);
+  await db.prepare('UPDATE progress SET shown_at = ? WHERE user_id = ? AND date = ? AND idx = 0').run(Date.now() - 12000, guest.id, key);
+  const during = await game.getState(guest.id, key, { open: false });
+  assert.equal(during.current, null, 'l\'aperçu ne renvoie jamais le lieu');
+  assert.equal(during.running.idx, 0);
+  assert.ok(during.running.elapsedSeconds >= 12 && during.running.elapsedSeconds < 14, `obtenu ${during.running.elapsedSeconds}`);
+
+  // Réponse donnée : plus rien ne court, le lieu suivant attend.
+  await game.submitGuess(guest.id, key, 0, first.lat, first.lng);
+  const after = await game.getState(guest.id, key, { open: false });
+  assert.deepEqual([after.running, after.done.length], [null, 1]);
+  assert.equal(await shownRows(), 1);
+});
+
 test('zone : un contour réel note plein dedans, et compte la distance au bord dehors', () => {
   // Un L d'environ 220 km de côté, posé sur l'équateur. L'ovale qui
   // l'entoure couvre aussi le creux du L : le contour doit l'exclure.

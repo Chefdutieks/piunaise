@@ -63,6 +63,23 @@
       </div>
     </section>
 
+    <!-- Départ : le joueur est connu, la partie du jour attend qu'il la lance
+         ou la reprenne. Rien n'est dévoilé, aucun chrono ne tourne ici. -->
+    <section class="welcome start" id="start" hidden>
+      <div class="welcome-hero">
+        <p class="start-number" id="startNumber"></p>
+        <h1 id="startTitle"></h1>
+      </div>
+      <div class="welcome-body">
+        <p class="lead" id="startLead"></p>
+        <div class="stack">
+          <button class="btn primary" id="startBtn" type="button">Commencer la partie</button>
+          <p class="note" id="startNote"></p>
+        </div>
+        <p class="start-board" id="startBoard"></p>
+      </div>
+    </section>
+
     <!-- Partie -->
     <section class="game" id="game" hidden>
       <div class="lane" id="lane">

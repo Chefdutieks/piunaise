@@ -15,7 +15,7 @@ export const RUM_MAX_EVENTS = 80;
 const SESSION = /^[a-z0-9]{8,16}$/;
 const VITALS = new Set(['ttfb', 'fcp', 'lcp', 'cls', 'inp', 'chargement']);
 const TIMINGS = new Set(['carte_style', 'carte_prete', 'ouverture_carte', 'lieu_pret', 'revelation_prete', 'carte_a_jour']);
-const VIEWS = new Set(['accueil', 'partie', 'resultat', 'admin']);
+const VIEWS = new Set(['accueil', 'depart', 'partie', 'resultat', 'admin']);
 const NETWORKS = new Set(['slow-2g', '2g', '3g', '4g']);
 const API_PATH = /^\/(api|auth)\/[a-z0-9/_-]{1,60}$/;
 

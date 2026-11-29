@@ -31,6 +31,28 @@ test('les deux formulaires de pseudo ne partent qu\'une fois', () => {
   assert.match(guard, /finally \{[^}]*delete form\.dataset\.sending;[^}]*button\.disabled = false;/s, 'sendOnce ne libère pas le formulaire après un échec');
 });
 
+// Demander l'état complet de la partie dévoile un lieu et lance ses 30
+// secondes. Seul un geste du joueur doit y mener : le bouton de l'écran de
+// départ, "Jouer" après le choix d'un pseudo, "Suivant" entre deux lieux.
+test('la partie du jour ne s\'ouvre pas sans que le joueur l\'ait demandé', () => {
+  const functions = new Map();
+  const starts = [...app.matchAll(/^(?:async )?function (\w+)\(/gm)];
+  for (const [i, match] of starts.entries()) functions.set(match[1], app.slice(match.index, starts[i + 1]?.index));
+  // Fonctions qui appellent target, sans compter sa propre déclaration.
+  const callers = (target) => [...functions]
+    .filter(([name, body]) => name !== target && body.includes(`${target}(`))
+    .map(([name]) => name).sort();
+
+  assert.deepEqual(callers('loadDaily'), ['onPrimary', 'showGame', 'submitGuess']);
+  assert.deepEqual(callers('showGame'), ['enterDaily', 'onGuest', 'onStart']);
+  // Arrivée sur le site, minuit qui passe, retour d'une partie d'essai,
+  // retour sur l'onglet : tout passe par l'aperçu.
+  for (const name of ['route', 'tickCountdown', 'backToDaily', 'wire']) {
+    assert.match(functions.get(name), /enterDaily\(\)/, `${name} n'entre pas dans la partie par enterDaily`);
+  }
+  assert.match(functions.get('enterDaily'), /api\('\/api\/daily\?apercu=1'\)/);
+});
+
 test('une coupure de réseau donne un message en français, pas celui du navigateur', () => {
   const body = bodyOf('api');
   assert.match(body, /Connexion impossible\./);
