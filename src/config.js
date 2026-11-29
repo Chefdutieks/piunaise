@@ -45,7 +45,7 @@ export const config = {
   // "debug" ajoute au journal les fichiers de la page et les tuiles de carte.
   logLevel: env.LOG_LEVEL === 'debug' ? 'debug' : 'info',
   // Fournisseurs de connexion. Chacun s'active quand ses identifiants sont
-  // remplis, et son bouton apparaît alors sur l'accueil.
+  // remplis, et son bouton apparaît alors sur la page de connexion.
   auth: {
     google: { clientId: env.GOOGLE_CLIENT_ID || '', clientSecret: env.GOOGLE_CLIENT_SECRET || '' },
     // Apple n'a pas de secret fixe : le serveur le signe avec la clé privée.

@@ -48,8 +48,10 @@ test('visiteur : même empreinte dans la journée, autre empreinte le lendemain 
   assert.notEqual(events.visitorOf('203.0.113.7', 'Navigateur A', '2026-11-28'), a);
   assert.notEqual(events.visitorOf('203.0.113.7', 'Navigateur B', '2026-11-27'), a);
   assert.notEqual(events.visitorOf('203.0.113.8', 'Navigateur A', '2026-11-27'), a);
-  // L'adresse ne se retrouve nulle part dans l'empreinte.
-  assert.ok(!a.includes('203'));
+  // L'adresse ne peut pas se retrouver dans l'empreinte : le premier contrôle
+  // n'y admet que 12 chiffres hexadécimaux, et une adresse porte des points.
+  // Chercher le morceau "203" échouait une fois sur 400 environ, quand le
+  // hachage le produisait par hasard.
 });
 
 test('appareil : téléphone, tablette ou ordinateur, avec système et navigateur', () => {

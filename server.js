@@ -232,8 +232,8 @@ async function signIn(ctx, profile) {
   await track('connexion', { ...whoIs(ctx), user: { id: userId, pseudo: await pseudoOf(userId) } }, { fournisseur: profile.provider, avant: before });
 }
 
-// Une connexion ratée ramène à l'accueil avec un message, jamais à une page
-// d'erreur brute.
+// Une connexion ratée ramène à la page de connexion avec un message, jamais
+// à une page d'erreur brute.
 async function loginFailed(ctx, name, err) {
   if (!(err instanceof AuthError)) console.error(`connexion ${name} :`, err);
   const message = err instanceof AuthError ? err.message : `La connexion ${providerLabel(name)} a échoué.`;
@@ -387,7 +387,7 @@ const routes = [
     const key = ctx.url.searchParams.get('partie');
     const date = key && ownsPractice(key, user.id) ? key : todayStr();
     // ?apercu=1 : où en est le joueur, sans rien dévoiler. Aucun chrono ne
-    // démarre. C'est ce que lit l'écran de départ.
+    // démarre. C'est ce que lit la page d'accueil.
     if (ctx.url.searchParams.has('apercu')) {
       const state = await getState(user.id, date, { open: false });
       // Où en sont les autres joueurs aujourd'hui. Lu ici plutôt que par

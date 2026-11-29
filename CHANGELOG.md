@@ -4,6 +4,17 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
+## [0.3.2] - 2026-11-29
+
+### Corrigé
+
+- Un test échouait environ une fois sur 400 sans raison : il cherchait le morceau "203" dans une empreinte de visiteur tirée au hasard.
+
+### Modifié
+
+- Les deux premières pages changent de nom. La page où l'on se connecte ou choisit un pseudo est la page de connexion. Le sas qui reçoit un joueur connu, avec la carte derrière son hublot, est la page d'accueil.
+- Les mesures suivent : `rum_vue` écrit `nom=connexion` pour la page de connexion et `nom=accueil` pour la page d'accueil. Jusqu'à la 0.3.1, `accueil` désignait la page de connexion et `depart` la page d'accueil. Les lignes déjà écrites gardent leur ancien nom.
+
 ## [0.3.1] - 2026-11-29
 
 ### Corrigé

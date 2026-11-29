@@ -32,10 +32,10 @@ test('les deux formulaires de pseudo ne partent qu\'une fois', () => {
 });
 
 // Demander l'état complet de la partie dévoile un lieu et lance ses 30
-// secondes. Seul un geste du joueur doit y mener : le bouton du sas, ou
-// "Suivant" entre deux lieux. Un invité qui vient de choisir son pseudo
-// passe par le sas comme les autres : en 0.3.0 sa partie démarrait dès
-// l'appui sur "Jouer", et le joueur ne s'y attendait pas.
+// secondes. Seul un geste du joueur doit y mener : le bouton de la page
+// d'accueil, ou "Suivant" entre deux lieux. Un invité qui vient de choisir
+// son pseudo passe par la page d'accueil comme les autres : en 0.3.0 sa
+// partie démarrait dès l'appui sur "Jouer", et le joueur ne s'y attendait pas.
 test('la partie du jour ne s\'ouvre pas sans que le joueur l\'ait demandé', () => {
   const functions = new Map();
   const starts = [...app.matchAll(/^(?:async )?function (\w+)\(/gm)];
@@ -48,7 +48,7 @@ test('la partie du jour ne s\'ouvre pas sans que le joueur l\'ait demandé', () 
   assert.deepEqual(callers('loadDaily'), ['onPrimary', 'showGame', 'submitGuess']);
   assert.deepEqual(callers('showGame'), ['enterDaily', 'onStart']);
   // Une partie d'essai dévoile aussi son premier lieu : deux boutons y mènent,
-  // celui du sas et celui de l'écran de résultat.
+  // celui de la page d'accueil et celui de l'écran de résultat.
   assert.deepEqual(callers('openPractice'), ['onStartPractice', 'startPractice']);
   // Arrivée sur le site, pseudo choisi, minuit qui passe, retour d'une partie d'essai,
   // retour sur l'onglet : tout passe par l'aperçu.

@@ -752,7 +752,7 @@ function tickCountdown() {
   const left = Math.max(0, Math.round((app.nextAt - Date.now()) / 1000));
   if (left === 0) {
     // Minuit passé : la nouvelle daily prend la place, même en partie
-    // d'essai. Elle attend sur l'écran de départ que le joueur la lance.
+    // d'essai. Elle attend sur la page d'accueil que le joueur la lance.
     enterDaily().catch(() => {});
     return;
   }
@@ -991,7 +991,7 @@ async function onGuest(event) {
   await sendOnce(event.currentTarget, async () => {
     try {
       app.me = (await api('/api/guest', { method: 'POST', body: { pseudo: $('pseudoInput').value } })).user;
-      // Comme tout joueur qui arrive : par le sas, pas droit dans un lieu.
+      // Comme tout joueur qui arrive : par la page d'accueil, pas droit dans un lieu.
       await enterDaily();
     } catch (err) {
       toast(err.message);
@@ -1300,7 +1300,10 @@ async function showAdmin() {
 
 // ---- Navigation -----------------------------------------------------------
 
-const VIEW_NAMES = { welcome: 'accueil', start: 'depart', game: 'partie', admin: 'admin' };
+// Nom de chaque écran dans les mesures. La page de connexion est celle où
+// l'on se connecte ou choisit un pseudo. La page d'accueil est le sas qui
+// reçoit un joueur connu, avec la carte derrière son hublot.
+const VIEW_NAMES = { welcome: 'connexion', start: 'accueil', game: 'partie', admin: 'admin' };
 
 function show(view) {
   // Le sas affiche aussi la partie, réduite à sa carte et découpée en rond.
@@ -1336,7 +1339,10 @@ async function showGame() {
   await loadDaily();
 }
 
-// ---- Sas ------------------------------------------------------------------
+// ---- Page d'accueil : le sas ------------------------------------------------
+
+// La partie du jour ne commence que par un appui sur un bouton de cette
+// page : le joueur y choisit son moment.
 
 // Derrière le hublot, la carte fait un tour du monde en deux minutes.
 const DRIFT_TURN_SECONDS = 120;
@@ -1406,7 +1412,7 @@ function showAirlockMap() {
   });
 }
 
-// Sas : où en est la partie du jour, et le bouton qui la lance.
+// Page d'accueil : où en est la partie du jour, et le bouton qui la lance.
 function renderStart(state) {
   const limit = state.speed.limitSeconds;
   const begun = state.done.length > 0 || Boolean(state.running);
@@ -1574,7 +1580,7 @@ function wire() {
 
   setInterval(tickCountdown, 1000);
 
-  // Retour sur l'onglet. L'écran de départ se relit : la partie a pu changer
+  // Retour sur l'onglet. La page d'accueil se relit : la partie a pu changer
   // à minuit ou avancer sur un autre appareil. En pleine partie, seul le
   // passage de minuit compte.
   document.addEventListener('visibilitychange', () => {

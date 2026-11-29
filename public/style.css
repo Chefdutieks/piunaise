@@ -185,7 +185,7 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .version { margin-top: 22px; font-size: 13px; color: var(--gris); font-variant-numeric: tabular-nums; }
 .version:empty { display: none; }
 
-/* ---- Accueil : un aplat de laiton, le nom en très grand ---------------- */
+/* ---- Page de connexion : un aplat de laiton, le nom en très grand ------ */
 
 .welcome { flex: 1; overflow-y: auto; background: var(--blanc); }
 .welcome-hero { --surface: var(--laiton); padding: 44px 20px 26px; background: var(--laiton); }
@@ -197,7 +197,7 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 .lead { font-size: 20px; font-weight: 700; line-height: 1.25; }
 .welcome .btn.outline { align-self: flex-start; }
 
-/* ---- Sas : la carte derrière un hublot --------------------------------- */
+/* ---- Page d'accueil : un sas, la carte derrière un hublot --------------- */
 
 /* Le joueur connecté attend ici et lance la partie quand il veut. La porte
    est un aplat de laiton. Le rond qui y est découpé montre la vraie carte du

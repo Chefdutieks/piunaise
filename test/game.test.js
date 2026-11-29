@@ -103,7 +103,7 @@ test('temps écoulé : sans punaise le lieu vaut zéro, et une réponse hors dé
   await assert.rejects(game.submitGuess(guest.id, key, 3, 200, 0), /Position invalide/);
 });
 
-// L'écran de départ lit cet aperçu : il ne doit rien coûter au joueur.
+// La page d'accueil lit cet aperçu : il ne doit rien coûter au joueur.
 test('aperçu : rien n\'est dévoilé, aucun chrono ne démarre, un lieu déjà ouvert est signalé', async () => {
   const guest = await auth.createGuest('Prudente');
   const key = await game.startPractice(guest.id);

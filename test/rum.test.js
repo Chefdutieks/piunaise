@@ -133,6 +133,18 @@ test('la page charge le script de mesure avant le jeu, et le jeu sait s\'en pass
   assert.match(app, /const rum = window\.rum \?\? \{/);
 });
 
+// Décision du 29 novembre 2026 : la page où l'on se connecte s'appelle la page
+// de connexion, et le sas qui reçoit un joueur connu la page d'accueil.
+// Jusqu'à la 0.3.1 les mesures écrivaient "accueil" pour la première et
+// "depart" pour la seconde.
+test('les deux premières pages portent leur nom dans les mesures', () => {
+  const app = readFileSync(join(ROOT, 'public', 'app.js'), 'utf8');
+  assert.match(app, /welcome: 'connexion'/, 'la page de connexion ne s\'appelle pas "connexion"');
+  assert.match(app, /start: 'accueil'/, 'la page d\'accueil ne s\'appelle pas "accueil"');
+  // Une page restée ouverte avec l'ancien script envoie encore "depart".
+  assert.equal(rumLines(batch([{ t: 'vue', n: 'depart', ms: 1000 }]), about).dropped, 0);
+});
+
 test('les noms que la page envoie sont ceux que le serveur accepte', () => {
   const sources = readFileSync(join(ROOT, 'public', 'app.js'), 'utf8') + readFileSync(join(ROOT, 'public', 'rum.js'), 'utf8');
   const sent = (pattern) => [...sources.matchAll(pattern)].map((match) => match[1]);

@@ -14,7 +14,7 @@ npm install
 npm start
 ```
 
-Le jeu répond sur http://localhost:4173. Le fichier `.env` fourni active la connexion de test. Sur l'écran d'accueil, "Connexion de test" avec l'adresse `admin@punaise.test` ouvre un compte admin sans passer par Google.
+Le jeu répond sur http://localhost:4173. Le fichier `.env` fourni active la connexion de test. Sur la page de connexion, "Connexion de test" avec l'adresse `admin@punaise.test` ouvre un compte admin sans passer par Google.
 
 ```bash
 npm test
