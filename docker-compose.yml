@@ -10,7 +10,12 @@
 
 services:
   piunaise:
-    build: .
+    build:
+      context: .
+      # Marque les images de ce jeu : le ménage qui suit une mise en ligne
+      # ne supprime que celles-là, jamais celles d'un autre service.
+      labels:
+        app.piunaise.role: jeu
     image: piunaise:local
     container_name: piunaise
     restart: unless-stopped

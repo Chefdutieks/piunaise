@@ -4,6 +4,12 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
+## [0.2.7] - 2026-11-29
+
+### Corrigé
+
+- Chaque mise en ligne laissait sur le NUC l'image Docker de sa version et son cache de construction : dix versions en deux jours ont pris 3,5 Go. Après une mise en ligne réussie, le script ne garde plus que l'image en service et la précédente, qui sert au retour arrière, et supprime le cache de construction de plus de trois jours. Les images du jeu portent une marque : celles des autres services ne sont jamais touchées.
+
 ## [0.2.6] - 2026-11-28
 
 ### Corrigé

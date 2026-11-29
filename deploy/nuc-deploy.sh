@@ -8,7 +8,8 @@
 #
 # Une mise à jour : attendre qu'aucun joueur n'ait un lieu ouvert, copier la
 # base, construire l'image, basculer, contrôler la santé et le numéro de
-# version. Un contrôle raté remet l'image précédente.
+# version. Un contrôle raté remet l'image précédente. Une mise à jour réussie
+# se termine par un ménage des images des versions plus anciennes.
 #
 # Dossier d'état, dans data/deploiement :
 #   journal.log   ce que ce script a fait
@@ -84,6 +85,8 @@ main() {
     docker tag piunaise:local "piunaise:$version"
     rm -f "$etat/echec"
     note "en ligne : $version"
+    # Un ménage qui échoue ne remet pas en cause une mise en ligne réussie.
+    menage "$version" "$avant" || true
     # La mise en ligne apparaît dans le journal de suivi de la page admin.
     docker exec piunaise node --input-type=module -e "import { track } from './src/events.js'; import { db } from './src/db.js'; await track('mise_en_ligne', {}, { version: '$version', avant: '$avant' }); await db.close();" > /dev/null 2>&1 || true
     exit 0
@@ -100,6 +103,24 @@ main() {
     note "ALERTE : le service ne répond pas non plus en $avant, intervention nécessaire"
   fi
   exit 1
+}
+
+# Ne garde que deux images du jeu : celle en service et la précédente, qui
+# sert au retour arrière. Sans ce ménage, chaque version laissait son image
+# et son cache de construction : dix versions en deux jours ont pris 3,5 Go.
+# Seules les images du jeu sont visées, jamais celles des autres services.
+menage() {
+  local garder=" local precedente $1 $2 " etiquette
+  for etiquette in $(docker images piunaise --format '{{.Tag}}'); do
+    case "$garder" in
+      *" $etiquette "*) ;;
+      *) docker rmi "piunaise:$etiquette" > /dev/null 2>&1 || true ;;
+    esac
+  done
+  # Images du jeu restées sans étiquette, reconnues à leur marque (voir
+  # docker-compose.yml), puis cache de construction de plus de trois jours.
+  docker image prune -f --filter 'label=app.piunaise.role=jeu' > /dev/null 2>&1 || true
+  docker builder prune -f --filter 'until=72h' > /dev/null 2>&1 || true
 }
 
 # Nombre de joueurs dont un lieu s'est affiché il y a moins de 35 secondes.
