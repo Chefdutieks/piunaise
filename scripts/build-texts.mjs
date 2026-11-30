@@ -40,7 +40,7 @@ async function getJson(label, request) {
 }
 
 // Titre de l'article français de chaque lieu, par son identifiant Wikidata.
-async function frenchTitles(ids) {
+export async function frenchTitles(ids) {
   const values = ids.map((id) => 'wd:' + id).join(' ');
   const query = `SELECT ?item ?name WHERE { VALUES ?item { ${values} } ?page schema:about ?item; schema:isPartOf <https://fr.wikipedia.org/>; schema:name ?name. }`;
   const data = await getJson('Wikidata', () => fetch(SPARQL, {
@@ -59,7 +59,7 @@ const resourceOf = (title) => (/[<>"{}|^`\\]/.test(title) ? null : `http://fr.db
 // Introduction en texte brut des articles demandés. DBpedia la recopie de
 // Wikipédia et accepte cent titres par requête, là où l'API de Wikipédia
 // bride un script au bout de quelques dizaines d'appels.
-async function intros(titles) {
+export async function intros(titles) {
   const byResource = new Map(titles.map((title) => [resourceOf(title), title]));
   byResource.delete(null);
   const found = new Map();

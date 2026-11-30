@@ -2,8 +2,10 @@
 
 import { createHash } from 'node:crypto';
 import { config } from './config.js';
-import { CATEGORIES, dailySeed, db, now, tx } from './db.js';
-import { outsideRingsKm } from './shape.js';
+import { CATEGORIES, dailySeed, db, now, themeOf, tx } from './db.js';
+import { haversineKm, nearestOnRings } from './shape.js';
+
+export { haversineKm };
 
 export const MAX_POINTS = 100;
 // Une partie : 7 pins, puis 3 bonus joués sans frontières et comptés double.
@@ -58,14 +60,6 @@ export function secondsUntilNextDaily(date = new Date()) {
 }
 
 // ---- Score ---------------------------------------------------------------
-
-export function haversineKm(lat1, lng1, lat2, lng2) {
-  const rad = Math.PI / 180;
-  const dLat = (lat2 - lat1) * rad;
-  const dLng = (lng2 - lng1) * rad;
-  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) ** 2;
-  return 6371.0088 * 2 * Math.asin(Math.min(1, Math.sqrt(a)));
-}
 
 // Score plein dans le rayon de tolérance, puis décroissance exponentielle :
 // à scaleKm de la zone, il reste 37 % des points.
@@ -124,7 +118,7 @@ const KM_PER_DEG_LNG = 111.32;
 export function outsideZoneKm(pin, lat, lng) {
   const toCenter = haversineKm(lat, lng, pin.lat, pin.lng);
   const { aKm, bKm, rotDeg, rings } = zoneOf(pin);
-  if (rings) return outsideRingsKm(rings, lat, lng);
+  if (rings) return nearestOnRings(rings, lat, lng).km;
   if (aKm === bKm) return Math.max(0, toCenter - aKm);
 
   // Coordonnées de la réponse dans le repère de l'ovale, en km.
@@ -169,36 +163,57 @@ const customStmt = db.prepare(`
   SELECT id, last_used_on FROM pins
   WHERE source = 'custom' AND active = 1 AND (last_used_on IS NULL OR last_used_on <= ?) ${LEAST_RECENT}`);
 const catalogStmt = db.prepare(`
-  SELECT id, last_used_on, difficulty AS tier FROM pins WHERE source = 'catalog' AND active = 1 ${LEAST_RECENT}`);
+  SELECT id, last_used_on, difficulty AS tier, category FROM pins WHERE source = 'catalog' AND active = 1 ${LEAST_RECENT}`);
 
 // Dosage d'une partie de 10 lieux : 4 lieux connus, 4 de notoriété moyenne,
 // 2 difficiles. Assez pour qu'un joueur moyen place la plupart des lieux,
 // sans retirer les colles. Les niveaux sont fixés au chargement du
 // catalogue (voir FAME_CUTS dans db.js).
 const TIER_QUOTA = [[1, 4], [2, 4], [3, 2]];
+// Dosage par thème : les villes et les pays font 7 lieux sur 10. Les
+// monuments et la nature (parcs, montagnes, volcans, lacs) se partagent le
+// reste. L'ordre compte : quand il faut moins de 10 lieux, ce sont les
+// derniers thèmes de la liste qui sautent.
+export const THEME_QUOTA = [['villes', 5], ['pays', 2], ['sites', 2], ['nature', 1]];
 
-// Niveaux des count lieux à tirer, mélangés. S'il en faut moins de 10 (des
-// pins perso prennent des places), ce sont les plus difficiles qui sautent.
-function tierSlots(count, rand) {
-  const slots = TIER_QUOTA.flatMap(([tier, n]) => Array(n).fill(tier));
+// Les count premières cases d'un dosage, mélangées. S'il en faut moins de
+// 10 (des pins perso prennent des places), les dernières cases sautent : les
+// lieux difficiles pour les niveaux, la nature pour les thèmes.
+function quotaSlots(quota, count, rand) {
+  const slots = quota.flatMap(([key, n]) => Array(n).fill(key));
   return shuffled(slots.slice(0, count), rand);
 }
 
-// Tire count lieux du catalogue en respectant le dosage. Dans chaque niveau
-// le choix reste un hasard pur, sans regard pour le type de lieu.
+// Tire count lieux du catalogue en respectant les deux dosages. Chaque case
+// reçoit un thème et un niveau, tirés indépendamment : un jour les deux
+// lieux difficiles sont des villes, un autre un pays et un monument. Dans
+// une case, le choix reste un hasard pur.
 function drawDosed(catalog, rand, taken, count) {
-  const byTier = new Map();
+  const groups = new Map();
+  const group = (key) => {
+    if (!groups.has(key)) groups.set(key, []);
+    return groups.get(key);
+  };
   for (const row of catalog) {
-    if (!byTier.has(row.tier)) byTier.set(row.tier, []);
-    byTier.get(row.tier).push(row);
+    const theme = themeOf(row.category);
+    group(`${theme}:${row.tier}`).push(row);
+    group(theme).push(row);
+    group(`:${row.tier}`).push(row);
   }
+  const tiers = quotaSlots(TIER_QUOTA, count, rand);
+  const themes = quotaSlots(THEME_QUOTA, count, rand);
   const out = [];
-  for (const tier of tierSlots(count, rand)) {
-    // Niveau épuisé ou absent : on pioche dans tout le catalogue.
-    const [id] = drawRandom(byTier.get(tier) ?? [], rand, taken, 1);
-    out.push(id ?? drawRandom(catalog, rand, taken, 1)[0]);
+  for (const [i, tier] of tiers.entries()) {
+    // Case épuisée : le thème passe avant le niveau, puis tout le catalogue.
+    const pools = [groups.get(`${themes[i]}:${tier}`), groups.get(themes[i]), groups.get(`:${tier}`), catalog];
+    for (const pool of pools) {
+      const [id] = drawRandom(pool ?? [], rand, taken, 1);
+      if (id == null) continue;
+      out.push(id);
+      break;
+    }
   }
-  return out.filter((id) => id != null);
+  return out;
 }
 
 // Tire count pins au hasard parmi rows, sans tenir compte du type ni de la
@@ -343,6 +358,20 @@ const prompt = (pin) => ({
   multiplier: multiplierOf(pin),
 });
 
+// Où la réponse tombe par rapport à la zone du score plein. bullseye : elle
+// est dedans. edge : pour un lieu au contour réel manqué, le point du bord
+// le plus proche et sa distance. C'est ce bord que la carte relie à la
+// réponse : viser le Burkina Faso depuis le Mali se mesure à la frontière,
+// pas au centre du pays.
+function landing(pin, guess) {
+  if (guess.missed) return { bullseye: false, edge: null };
+  const rings = ringsOf(pin);
+  if (!rings) return { bullseye: outsideZoneKm(pin, guess.lat, guess.lng) === 0, edge: null };
+  const near = nearestOnRings(rings, guess.lat, guess.lng);
+  if (near.km === 0) return { bullseye: true, edge: null };
+  return { bullseye: false, edge: { lat: Number(near.lat.toFixed(4)), lng: Number(near.lng.toFixed(4)), km: near.km } };
+}
+
 // Ce que le joueur voit APRÈS avoir répondu.
 const reveal = (pin, guess) => ({
   ...prompt(pin),
@@ -350,6 +379,7 @@ const reveal = (pin, guess) => ({
   missed: Boolean(guess.missed),
   guess: guess.missed ? null : { lat: guess.lat, lng: guess.lng },
   target: { lat: pin.lat, lng: pin.lng },
+  ...landing(pin, guess),
   // Zone de score plein, tracée sur la carte à la révélation.
   zone: zoneOf(pin),
   // Court texte sur le lieu, tiré de Wikipédia. Il nomme souvent le pays ou

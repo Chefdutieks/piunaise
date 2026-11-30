@@ -30,6 +30,10 @@ export const CATEGORIES = {
   lac: { label: 'Lac', tolerance: 25 },
   cascade: { label: 'Cascade', tolerance: 15 },
   pays: { label: 'Pays insulaire', tolerance: 30 },
+  // Un pays se note sur son vrai contour. Hors de ses frontières, les points
+  // baissent deux fois plus vite que pour un autre lieu : se tromper de pays
+  // doit coûter. La tolérance ne sert qu'aux micro-États, joués comme un point.
+  etat: { label: 'Pays', tolerance: 25, scale: 500 },
   ile: { label: 'Île', tolerance: 25 },
   vallee: { label: 'Vallée', tolerance: 40 },
   nature: { label: 'Site naturel', tolerance: 30 },
@@ -37,6 +41,19 @@ export const CATEGORIES = {
   eau: { label: 'Lac ou cascade', tolerance: 25 },
   perso: { label: 'Pin perso', tolerance: 25 },
 };
+
+// Les thèmes regroupent les types de lieux. Ils servent au tirage, qui dose
+// une partie par thème, et aux statistiques des joueurs. L'ordre est celui
+// de l'affichage.
+export const THEMES = {
+  villes: { label: 'Villes', categories: ['capitale', 'ville'] },
+  pays: { label: 'Pays', categories: ['etat', 'pays'] },
+  sites: { label: 'Monuments et sites', categories: ['monument', 'chateau', 'pont', 'stade', 'aeroport', 'musee', 'unesco'] },
+  nature: { label: 'Nature', categories: ['parc', 'montagne', 'massif', 'lac', 'cascade', 'ile', 'vallee', 'nature', 'eau'] },
+  perso: { label: 'Pins perso', categories: ['perso'] },
+};
+const THEME_OF = new Map(Object.entries(THEMES).flatMap(([key, theme]) => theme.categories.map((category) => [category, key])));
+export const themeOf = (category) => THEME_OF.get(category) ?? 'perso';
 
 // Échelle de décroissance du score : à scale km de la zone de tolérance,
 // il reste 37 % des points.
@@ -74,7 +91,31 @@ const FAME_CUTS = {
   vallee: [55, 33],
   nature: [80, 50],
 };
-const DRAW_RULES = 5;
+const DRAW_RULES = 6;
+
+// Niveau d'un pays. Tous ont une page dans 250 Wikipédia : le nombre de
+// pages ne les sépare pas, et les lectures suivent l'actualité. La liste des
+// pays connus est donc écrite à la main, pour des joueurs francophones. Les
+// pays difficiles sont les petits et les peu peuplés, sauf quelques-uns que
+// l'actualité ou le tourisme ont fait connaître. Le reste est moyen.
+const KNOWN_COUNTRIES = new Set([
+  'France', 'Espagne', 'Portugal', 'Italie', 'Allemagne', 'Royaume-Uni', 'Irlande', 'Belgique', 'Pays-Bas',
+  'Luxembourg', 'Suisse', 'Autriche', 'Danemark', 'Norvège', 'Suède', 'Finlande', 'Islande', 'Pologne', 'Grèce',
+  'Turquie', 'Russie', 'Ukraine', 'Maroc', 'Algérie', 'Tunisie', 'Égypte', 'Sénégal', 'Afrique du Sud',
+  'Madagascar', 'États-Unis', 'Canada', 'Mexique', 'Cuba', 'Brésil', 'Argentine', 'Chili', 'Chine', 'Japon',
+  'Inde', 'Australie', 'Nouvelle-Zélande', 'Arabie saoudite', 'Israël',
+]);
+const MEDIUM_COUNTRIES = new Set([
+  'Taïwan', 'Liban', 'Croatie', 'Haïti', 'Qatar', 'Serbie', 'Bulgarie', 'Albanie', 'Uruguay', 'Panama', 'Palestine',
+]);
+const SMALL_COUNTRY = { pop: 8_000_000, area: 300_000, tiny: 60_000 };
+
+export function countryTier(pin) {
+  if (KNOWN_COUNTRIES.has(pin.title)) return 1;
+  if (MEDIUM_COUNTRIES.has(pin.title)) return 2;
+  const small = (pin.pop < SMALL_COUNTRY.pop && pin.area < SMALL_COUNTRY.area) || pin.area < SMALL_COUNTRY.tiny;
+  return small ? 3 : 2;
+}
 
 // Une ville entre au tirage par sa notoriété ou par sa place dans son pays :
 // capitale économique, deuxième ou troisième ville. rank est son rang de
@@ -111,6 +152,7 @@ export function cityTier(pin) {
 // Niveau d'un lieu, ou null s'il ne doit pas être tiré.
 export function tierOf(pin) {
   if (pin.category === 'ville') return cityTier(pin);
+  if (pin.category === 'etat') return countryTier(pin);
   const [known, medium] = FAME_CUTS[pin.category] ?? [Infinity, Infinity];
   const links = pin.links ?? 0;
   return links >= known ? 1 : links >= medium ? 2 : 3;
@@ -317,8 +359,20 @@ export async function seedCatalog() {
   // début de son article Wikipédia, montré une fois la réponse donnée.
   const textsPath = join(ROOT, 'catalog', 'texts.json');
   const textFile = existsSync(textsPath) ? JSON.parse(readFileSync(textsPath, 'utf8')) : { built_at: 'aucun', texts: {} };
-  const version = `${catalog.built_at}:${catalog.pins.length}:${zoneFile.built_at}:${shapeFile.built_at}:${textFile.built_at}:z${ZONE_RULES}:d${DRAW_RULES}`;
+  // Les pays du monde, produits par scripts/build-countries.mjs : leurs
+  // lieux, leurs contours et leurs textes dans un seul fichier. Un pays déjà
+  // présent dans catalog.json (pays insulaire, cité-État) garde sa fiche.
+  const countriesPath = join(ROOT, 'catalog', 'countries.json');
+  const countryFile = existsSync(countriesPath)
+    ? JSON.parse(readFileSync(countriesPath, 'utf8'))
+    : { built_at: 'aucun', pins: [], zones: {}, shapes: {}, texts: {} };
+  const version = `${catalog.built_at}:${catalog.pins.length}:${zoneFile.built_at}:${shapeFile.built_at}:${textFile.built_at}:${countryFile.built_at}:z${ZONE_RULES}:d${DRAW_RULES}`;
   if ((await getMeta('catalog_version')) === version) return 0;
+  const listed = new Set(catalog.pins.map((pin) => pin.ext_id));
+  const allPins = [...catalog.pins, ...countryFile.pins.filter((pin) => !listed.has(pin.ext_id))];
+  const zoneOfId = { ...countryFile.zones, ...zoneFile.zones };
+  const shapeOfId = { ...countryFile.shapes, ...shapeFile.shapes };
+  const textOfId = { ...countryFile.texts, ...textFile.texts };
 
   // Les lieux partent par paquets de 100 lignes : 46 instructions au lieu de
   // 4 500. Sur une base distante, chaque instruction coûte un aller-retour.
@@ -337,24 +391,25 @@ export async function seedCatalog() {
       active = 1
   `);
   // Un lieu sans niveau reste dans le fichier mais ne se joue pas.
-  const playable = catalog.pins.filter((pin) => CATEGORIES[pin.category] && tierOf(pin) !== null);
+  const playable = allPins.filter((pin) => CATEGORIES[pin.category] && tierOf(pin) !== null);
   const rows = [];
   const upsert = { run: (...values) => rows.push(values) };
   {
     const stamp = now();
     for (const pin of playable) {
       const category = CATEGORIES[pin.category];
-      const zone = zoneFile.zones[pin.ext_id];
-      const info = textFile.texts[pin.ext_id];
+      const scale = category.scale ?? PRECISIONS.monde.scale;
+      const zone = zoneOfId[pin.ext_id];
+      const info = textOfId[pin.ext_id];
       if (zone) {
         // Lieu étendu au contour connu : la cible devient le centre de son
         // ovale, et la tolérance son petit demi-axe.
-        const shape = shapeFile.shapes[pin.ext_id];
+        const shape = shapeOfId[pin.ext_id];
         // Avec un contour réel, la cible doit tomber sur le lieu lui-même.
         const target = shape ? anchorInside(shape, zone.lat, zone.lng) : zone;
         upsert.run(
           pin.ext_id, capitalize(pin.title), subtitleOf(pin), pin.category, target.lat, target.lng,
-          tierOf(pin), zone.b, PRECISIONS.monde.scale, zone.a, zone.b, zone.rot,
+          tierOf(pin), zone.b, scale, zone.a, zone.b, zone.rot,
           shape ? JSON.stringify(shape) : null, info?.text ?? null, info?.page ?? null, stamp,
         );
         continue;
@@ -364,7 +419,7 @@ export async function seedCatalog() {
       const sized = pin.side ? Math.min(MAX_CIRCLE_KM, Math.round(pin.side * EQUAL_AREA_RADIUS)) : 0;
       upsert.run(
         pin.ext_id, capitalize(pin.title), subtitleOf(pin), pin.category, pin.lat, pin.lng,
-        tierOf(pin), Math.max(category.tolerance, sized), PRECISIONS.monde.scale, null, null, null, null,
+        tierOf(pin), Math.max(category.tolerance, sized), scale, null, null, null, null,
         info?.text ?? null, info?.page ?? null, stamp,
       );
     }

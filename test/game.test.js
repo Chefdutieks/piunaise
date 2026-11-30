@@ -269,11 +269,126 @@ test('petites villes : les lecteurs décident, pas le nombre de pages', () => {
 
 test('catalogue : ni grande île, ni petite ville, mais des pays insulaires et des vallées', async () => {
   const active = async (where) => (await db.prepare(`SELECT title FROM pins WHERE source = 'catalog' AND active = 1 AND ${where}`).all()).map((r) => r.title);
-  assert.deepEqual(await active("title IN ('Grande-Bretagne', 'Bornéo', 'Java', 'Irlande', 'Saqqez', 'Kurów')"), []);
+  // L'Irlande reste absente comme île, et entre au catalogue comme pays.
+  assert.deepEqual(await active("category <> 'etat' AND title IN ('Grande-Bretagne', 'Bornéo', 'Java', 'Irlande', 'Saqqez', 'Kurów')"), []);
   assert.deepEqual((await active("title IN ('Saint-Tropez', 'Nuuk', 'Chamonix-Mont-Blanc')")).sort(), ['Chamonix-Mont-Blanc', 'Nuuk', 'Saint-Tropez']);
   assert.ok((await active("category = 'pays'")).includes('Maurice'));
   assert.ok((await active("category = 'vallee'")).includes('Vallée de Ferghana'));
   assert.ok((await active("category = 'ville'")).includes('Bobo-Dioulasso'));
+});
+
+const country = async (title) => db.prepare("SELECT * FROM pins WHERE source = 'catalog' AND category = 'etat' AND title = ?").get(title);
+
+test('pays : les pays du monde sont au catalogue, sans doublon avec les pays insulaires', async () => {
+  const count = async (where) => (await db.prepare(`SELECT COUNT(*) AS n FROM pins WHERE source = 'catalog' AND active = 1 AND ${where}`).get()).n;
+  assert.ok(await count("category = 'etat'") >= 160, 'au moins 160 pays');
+  // Malte est déjà un pays insulaire, le Vatican une capitale : une seule fiche.
+  assert.equal(await count("title = 'Malte'"), 1);
+  assert.equal(await count("category = 'etat' AND title = 'Cité du Vatican'"), 0);
+  // Territoires hors de la liste retenue.
+  assert.equal(await count("category = 'etat' AND title IN ('Antarctique', 'Somaliland', 'Sahara occidental', 'Groenland')"), 0);
+  // Trois niveaux, tous garnis : le tirage en a besoin.
+  const tiers = await db.prepare("SELECT difficulty AS tier, COUNT(*) AS n FROM pins WHERE category = 'etat' AND active = 1 GROUP BY difficulty ORDER BY difficulty").all();
+  assert.deepEqual(tiers.map((t) => t.tier), [1, 2, 3]);
+  assert.ok(tiers.every((t) => t.n >= 30), `niveaux trop maigres : ${JSON.stringify(tiers)}`);
+  assert.equal((await country('France')).difficulty, 1);
+  assert.equal((await country('Mongolie')).difficulty, 2);
+  assert.equal((await country('Eswatini')).difficulty, 3);
+});
+
+test('pays : le texte commence à la phrase utile, sans noms étrangers ni phonétique', async () => {
+  const { countryIntro } = await import('../scripts/build-countries.mjs');
+  assert.equal(
+    countryIntro('La Suède — en forme longue le royaume de Suède (Konungariket Sverige /ˈkːnɵŋaˌriːkɛt ˈsvrjɛ/ ) — est un pays d\'Europe du Nord.'),
+    'La Suède — en forme longue le royaume de Suède — est un pays d\'Europe du Nord.',
+  );
+  // Parenthèse jamais refermée, comme dans l'article de l'Algérie.
+  assert.equal(
+    countryIntro('L\'Algérie (/al.ʒe.ʁi/; arabe : الجزائر; en tamazight ⴷⵣⴰⵢⵔ (Dzayer) est un pays d\'Afrique du Nord.'),
+    'L\'Algérie est un pays d\'Afrique du Nord.',
+  );
+  // Reste de fiche avant la première phrase.
+  assert.equal(
+    countryIntro('République tchèque Česká republika La Tchéquie en Europe (l\'Union européenne en vert clair). La Tchéquie, en forme longue la République tchèque (en tchèque : Česká republika), est un pays d\'Europe centrale.'),
+    'La Tchéquie, en forme longue la République tchèque, est un pays d\'Europe centrale.',
+  );
+  assert.equal(
+    countryIntro('Le Pakistan, en forme longue la république islamique du Pakistan, en ourdou : اسلامی جمہوریۂ پاکستان, est une république d\'Asie du Sud.'),
+    'Le Pakistan, en forme longue la république islamique du Pakistan, est une république d\'Asie du Sud.',
+  );
+  // Dans le catalogue lui-même, plus aucun texte de pays ne porte ces restes.
+  const texts = await db.prepare("SELECT title, blurb FROM pins WHERE category = 'etat' AND blurb IS NOT NULL").all();
+  assert.ok(texts.length >= 160);
+  for (const { title, blurb } of texts) {
+    assert.doesNotMatch(blurb, /[()[\]]|\s\/\S|[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u, `${title} : ${blurb.slice(0, 80)}`);
+  }
+});
+
+test('pays : la liste des pays connus ne cite que des pays du catalogue', async () => {
+  // Une faute de frappe dans la liste rangerait le pays au niveau moyen
+  // sans rien dire : 43 pays connus sont attendus.
+  const { n } = await db.prepare("SELECT COUNT(*) AS n FROM pins WHERE category = 'etat' AND active = 1 AND difficulty = 1").get();
+  assert.equal(n, 43);
+});
+
+test('pays : score plein partout dans le pays, distance comptée à la frontière', async () => {
+  const france = await country('France');
+  assert.equal(game.outsideZoneKm(france, 43.3, 5.4), 0, 'Marseille est en France');
+  assert.equal(game.outsideZoneKm(france, 42.1, 9.1), 0, 'la Corse aussi');
+  const geneva = game.outsideZoneKm(france, 46.2, 6.15);
+  assert.ok(geneva > 0 && geneva < 15, `Genève touche la frontière, trouvé ${geneva} km`);
+  const madrid = game.outsideZoneKm(france, 40.42, -3.7);
+  assert.ok(madrid > 320 && madrid < 370, `Madrid est à 345 km de la frontière basque, trouvé ${madrid}`);
+  // La Guyane est écartée du contour : elle étirerait le cadrage.
+  assert.ok(game.outsideZoneKm(france, 4.9, -52.3) > 5000);
+  // Un pays se note deux fois plus serré qu'un autre lieu.
+  assert.equal(france.scale_km, 500);
+  assert.equal(game.scoreFor(madrid, 0, france.scale_km) < 60, true);
+});
+
+test('pays : la Russie passe 180° sans couture, et un point à sa latitude au Canada reste dehors', async () => {
+  const russia = await country('Russie');
+  assert.equal(game.outsideZoneKm(russia, 60, 100), 0, 'la Sibérie');
+  assert.equal(game.outsideZoneKm(russia, 66.5, -173), 0, 'la Tchoukotka, à l\'est de 180°');
+  // Vers l'est, à cette latitude, on n'atteint la Russie qu'après avoir fait
+  // le demi-tour du globe : le point ne doit pas compter comme intérieur.
+  const canada = game.outsideZoneKm(russia, 60, -100);
+  assert.ok(canada > 2500, `le Canada est à des milliers de km, trouvé ${canada}`);
+  const alaska = game.outsideZoneKm(russia, 64.5, -165.4);
+  assert.ok(alaska > 50 && alaska < 400, `Nome fait face à la Tchoukotka, trouvé ${alaska} km`);
+});
+
+test('révélation : dans le mille, ou le bord le plus proche d\'un contour manqué', async () => {
+  const user = await auth.createGuest('RevelationTest');
+  const key = await game.startPractice(user.id);
+  const [first, second] = await db.prepare('SELECT p.* FROM daily_pins dp JOIN pins p ON p.id = dp.pin_id WHERE dp.date = ? ORDER BY dp.idx').all(key);
+  await game.getState(user.id, key);
+  await game.submitGuess(user.id, key, 0, first.lat, first.lng);
+  await game.getState(user.id, key);
+  // À l'opposé du globe : loin de tout contour.
+  await game.submitGuess(user.id, key, 1, -second.lat, second.lng > 0 ? second.lng - 180 : second.lng + 180);
+  const { done } = await game.getState(user.id, key, { open: false });
+  assert.equal(done[0].bullseye, true);
+  assert.equal(done[0].edge, null);
+  assert.equal(done[1].bullseye, false);
+  if (second.zone_poly) {
+    assert.ok(done[1].edge.km > 1000, 'le bord est loin');
+    assert.ok(Math.abs(game.outsideZoneKm(second, done[1].edge.lat, done[1].edge.lng)) < 2, 'le point rendu est sur le contour');
+  } else {
+    assert.equal(done[1].edge, null, 'un lieu sans contour se relie à son centre');
+  }
+});
+
+test('daily : 5 villes, 2 pays, 2 monuments ou sites, 1 lieu de nature', async () => {
+  const { themeOf } = await import('../src/db.js');
+  for (const offset of [40, 41, 42]) {
+    const date = game.shiftDate(today, offset);
+    await game.ensureDaily(date);
+    const rows = await db.prepare('SELECT p.category FROM daily_pins dp JOIN pins p ON p.id = dp.pin_id WHERE dp.date = ?').all(date);
+    const counts = {};
+    for (const { category } of rows) counts[themeOf(category)] = (counts[themeOf(category)] ?? 0) + 1;
+    assert.deepEqual(counts, { villes: 5, pays: 2, sites: 2, nature: 1 }, `partie du ${date}`);
+  }
 });
 
 test('catalogue : un massif à cheval ne porte pas le nom d\'un micro-État', async () => {
