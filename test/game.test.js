@@ -287,6 +287,8 @@ test('pays : les pays du monde sont au catalogue, sans doublon avec les pays ins
   assert.equal(await count("category = 'etat' AND title = 'Cité du Vatican'"), 0);
   // Territoires hors de la liste retenue.
   assert.equal(await count("category = 'etat' AND title IN ('Antarctique', 'Somaliland', 'Sahara occidental', 'Groenland')"), 0);
+  // L'ovale de repli suit la règle des autres lieux : le grand demi-axe d'abord.
+  assert.equal(await count('zone_a_km < zone_b_km'), 0, 'un ovale a son petit axe en premier');
   // Trois niveaux, tous garnis : le tirage en a besoin.
   const tiers = await db.prepare("SELECT difficulty AS tier, COUNT(*) AS n FROM pins WHERE category = 'etat' AND active = 1 GROUP BY difficulty ORDER BY difficulty").all();
   assert.deepEqual(tiers.map((t) => t.tier), [1, 2, 3]);

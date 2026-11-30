@@ -244,11 +244,15 @@ async function main() {
       const midLat = (box.south + box.north) / 2;
       shapes[id] = rings;
       // L'ovale n'est qu'un repli : le contour ci-dessus note et se trace.
+      // Comme pour les autres lieux, a est le grand demi-axe et rot son
+      // angle : 0 pour un pays plus large que haut, 90 pour un pays en hauteur.
+      const halfWide = ((box.east - box.west) / 2) * KM_PER_DEG_LNG * Math.cos(midLat * RAD);
+      const halfTall = ((box.north - box.south) / 2) * KM_PER_DEG_LAT;
       zones[id] = {
         lat: Number(c.LABEL_Y.toFixed(4)), lng: Number(c.LABEL_X.toFixed(4)),
-        a: Math.round(((box.east - box.west) / 2) * KM_PER_DEG_LNG * Math.cos(midLat * RAD)),
-        b: Math.round(((box.north - box.south) / 2) * KM_PER_DEG_LAT),
-        rot: 0,
+        a: Math.round(Math.max(halfWide, halfTall)),
+        b: Math.round(Math.min(halfWide, halfTall)),
+        rot: halfWide >= halfTall ? 0 : 90,
       };
     }
     const title = titles.get(id);
