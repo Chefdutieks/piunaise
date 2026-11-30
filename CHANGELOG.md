@@ -4,7 +4,7 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
-## [Non publié]
+## [0.5.0] - 2026-11-30
 
 ### Ajouté
 
