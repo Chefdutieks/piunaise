@@ -78,7 +78,7 @@ Tout vit dans `data/`, qui n'est pas versionné :
 - `data/punaise.db` : joueurs, parties, pins, classements.
 - `data/tiles/` : cache de la carte, supprimable sans perte.
 
-Le catalogue vient de Wikidata et tient dans `catalog/catalog.json` : 6 743 lieux, dont 4 518 se jouent. Les ovales des lieux étendus viennent d'OpenStreetMap et tiennent dans `catalog/zones.json`, leurs contours réels dans `catalog/shapes.json`. `npm run catalog` régénère le catalogue et les ovales, `npm run zones` seulement les ovales, `npm run shapes` seulement les contours. Les textes sur les lieux viennent de Wikipédia en français (CC BY-SA 4.0) et tiennent dans `catalog/texts.json`, que `npm run texts` régénère.
+Le catalogue vient de Wikidata et tient dans `catalog/catalog.json` : 6 743 lieux, dont 4 518 se jouent. Les ovales des lieux étendus viennent d'OpenStreetMap et tiennent dans `catalog/zones.json`, leurs contours réels dans `catalog/shapes.json`. `npm run catalog` régénère le catalogue et les ovales, `npm run zones` seulement les ovales, `npm run shapes` seulement les contours. Les textes sur les lieux viennent de Wikipédia en français (CC BY-SA 4.0) et tiennent dans `catalog/texts.json`, que `npm run texts` régénère. Les villes et les halos d'îles que la carte montre dès la vue du monde viennent de Natural Earth (domaine public) et tiennent dans `public/monde/`, que `npm run world` régénère.
 
 Le constructeur accepte six options pour ne refaire qu'une partie du travail :
 

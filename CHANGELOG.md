@@ -4,6 +4,19 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
+## [Non publié]
+
+### Ajouté
+
+- La carte montre ses éléments dès la vue du monde, sans zoomer. Les grandes villes y sont des points, et les villes moyennes puis petites entrent à mesure qu'on approche. Avant, les aires urbaines n'apparaissaient qu'au zoom 4.
+- Un halo d'eau claire entoure les îles isolées, trop petites pour se voir de loin : Açores, Canaries, Maldives, îles du Pacifique. Les halos d'un archipel se fondent en une seule forme, et s'effacent quand on approche.
+- Ces villes et ces îles viennent de Natural Earth, domaine public. Elles sont les mêmes tous les jours et ne disent rien des lieux de la partie. Les deux fichiers pèsent 68 Ko compressés. `npm run world` les reconstruit.
+- Dès qu'un joueur est reconnu, la page demande ces deux fichiers et les tuiles de la vue du monde, sans attendre que la carte existe. Les tuiles du zoom suivant partent ensuite, sauf pour un joueur qui économise ses données.
+
+### Modifié
+
+- Sur la page d'accueil, le hublot garde la couleur de la mer tant que la carte n'a pas fini son premier dessin. Il montrait un rond uni couleur de terre.
+
 ## [0.3.2] - 2026-11-29
 
 ### Corrigé

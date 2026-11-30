@@ -15,6 +15,7 @@
     "zones": "node scripts/build-zones.mjs",
     "shapes": "node scripts/build-shapes.mjs",
     "texts": "node scripts/build-texts.mjs",
+    "world": "node scripts/build-world.mjs",
     "export:postgres": "node scripts/export-postgres.mjs",
     "journal": "node scripts/journal.mjs"
   },

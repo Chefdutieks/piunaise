@@ -44,6 +44,8 @@
   --gris: #5f5f58;
   /* Couleurs de carte reprises par la légende. Le script les lit ici. */
   --carte-urbain: #dcc9ae;
+  /* Même famille, plus soutenue : une ville vue du monde tient en un pixel. */
+  --carte-ville-loin: #b98a4e;
   --carte-axe: #f3cb70;
   --carte-axe-bord: #c79a3c;
   --carte-frontiere: #6c7785;
@@ -246,6 +248,9 @@ main { position: relative; }
   pointer-events: none;
   clip-path: circle(var(--hole-r, 0px) at var(--hole-x, 50%) var(--hole-y, 50%));
 }
+/* Tant que la carte n'a pas fini son premier dessin, le rond garde la
+   couleur de la mer de son emplacement. */
+.game.windowed:not(.drawn) { visibility: hidden; }
 .game.windowed.opening {
   clip-path: circle(150vmax at var(--hole-x, 50%) var(--hole-y, 50%));
   transition: clip-path 560ms cubic-bezier(0.6, 0, 0.9, 0.4);

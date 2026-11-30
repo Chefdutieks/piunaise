@@ -137,6 +137,37 @@ const ordinal = (n) => (n === 1 ? '1er' : `${n}e`);
 
 // Style de la carte de jeu : terres, eau, routes et frontières, sans aucun
 // nom. Les tuiles viennent du cache du serveur (/tiles), au schéma OpenMapTiles.
+// ---- Carte prête au plus tôt ------------------------------------------------
+
+// Les villes et les îles de la vue du monde, construites par
+// scripts/build-world.mjs.
+const WORLD_FILES = ['/monde/villes.json', '/monde/iles.json'];
+
+// Toutes les tuiles d'un zoom : 1 au zoom 0, 4 au zoom 1, 16 au zoom 2.
+const tilesOfZoom = (z) => Array.from({ length: 4 ** z }, (_, i) => `/tiles/${z}/${i % 2 ** z}/${Math.floor(i / 2 ** z)}.pbf`);
+
+// Demande au serveur ce que la carte affichera en premier, dès que le joueur
+// est reconnu et avant que la carte existe. Quand elle le demande à son
+// tour, le navigateur l'a déjà en cache. Les tuiles du zoom 2, celui d'un
+// continent, suivent quand la page n'a plus rien d'urgent.
+let mapWarmed = false;
+function warmMap() {
+  if (mapWarmed) return;
+  mapWarmed = true;
+  // La réponse est lue jusqu'au bout : sans cela le navigateur peut ne pas
+  // la garder.
+  const load = (path, priority) => fetch(path, { credentials: 'same-origin', priority })
+    .then((res) => res.arrayBuffer())
+    .catch(() => {});
+  for (const path of [...WORLD_FILES, ...tilesOfZoom(0), ...tilesOfZoom(1)]) load(path, 'high');
+  // Rien de plus pour un joueur qui a demandé à économiser ses données.
+  if (navigator.connection?.saveData) return;
+  const whenIdle = window.requestIdleCallback ?? ((run) => setTimeout(run, 1500));
+  whenIdle(() => {
+    for (const path of tilesOfZoom(2)) load(path, 'low');
+  });
+}
+
 function gameStyle() {
   const width = (...stops) => ['interpolate', ['exponential', 1.5], ['zoom'], ...stops];
   const isLine = ['==', ['geometry-type'], 'LineString'];
@@ -158,6 +189,7 @@ function gameStyle() {
   const css = getComputedStyle(document.documentElement);
   const token = (name) => css.getPropertyValue(name).trim();
   const urban = token('--carte-urbain');
+  const cityFar = token('--carte-ville-loin');
   const axis = token('--carte-axe');
   const axisEdge = token('--carte-axe-bord');
   const border = token('--carte-frontiere');
@@ -169,6 +201,12 @@ function gameStyle() {
     version: 8,
     sources: {
       omt: { type: 'vector', tiles: [`${location.origin}/tiles/{z}/{x}/{y}.pbf`], minzoom: 0, maxzoom: 14, attribution: app.attribution },
+      // Ce que la carte montre dès la vue du monde, avant tout zoom. Les
+      // tuiles ne portent les aires urbaines qu'à partir du zoom 4, et une
+      // petite île ne fait pas un pixel vue de loin. Deux fichiers, les
+      // mêmes tous les jours, construits par scripts/build-world.mjs.
+      villes: { type: 'geojson', data: `${location.origin}${WORLD_FILES[0]}`, maxzoom: 7 },
+      iles: { type: 'geojson', data: `${location.origin}${WORLD_FILES[1]}`, maxzoom: 8 },
     },
     layers: [
       { id: 'fond', type: 'background', paint: { 'background-color': '#f6f4ef' } },
@@ -177,9 +215,62 @@ function gameStyle() {
       fill('foret', 'landcover', classIn('wood'), '#deead3'),
       fill('sable', 'landcover', classIn('sand'), '#f4edd6'),
       fill('parc', 'park', null, '#d6e7c8', { paint: { 'fill-color': '#d6e7c8', 'fill-opacity': 0.5 } }),
+      // Villes vues de loin : un point par aire urbaine, plus gros pour une
+      // métropole. Les petites villes entrent à mesure qu'on approche. Dès le
+      // zoom 4, les tuiles dessinent la vraie forme des aires urbaines
+      // par-dessus, et les points s'effacent vers le zoom 6.
+      {
+        id: 'villes-monde',
+        type: 'circle',
+        source: 'villes',
+        maxzoom: 6.5,
+        paint: {
+          // Vu de loin, un point d'un pixel doit trancher sur la terre claire.
+          'circle-color': ['interpolate', ['linear'], ['zoom'], 0, cityFar, 5, urban],
+          'circle-radius': ['interpolate', ['exponential', 1.4], ['zoom'],
+            0, ['match', ['get', 'c'], 5, 1.7, 4, 1.2, 3, 0.9, 2, 0.8, 0.7],
+            3, ['match', ['get', 'c'], 5, 3.4, 4, 2.3, 3, 1.6, 2, 1.2, 1],
+            6, ['match', ['get', 'c'], 5, 7, 4, 4.8, 3, 3.2, 2, 2.2, 1.6]],
+          // Vue du monde : les métropoles et les grandes villes seulement.
+          // Les villes moyennes entrent vers le zoom 2, les petites vers 4.
+          'circle-opacity': ['interpolate', ['linear'], ['zoom'],
+            1.4, ['match', ['get', 'c'], [4, 5], 1, 0],
+            2.4, ['match', ['get', 'c'], [3, 4, 5], 1, 0],
+            3.6, ['match', ['get', 'c'], 1, 0, 1],
+            4.6, 1,
+            5.5, 1,
+            6.5, 0],
+        },
+      },
       // Aires urbaines, visibles dès le zoom 4 où elles forment des taches.
       fill('aires-urbaines', 'landuse', classIn('residential'), urban, { minzoom: 4 }),
       fill('eau', 'water', null, '#bddcec'),
+      // Halos des îles isolées : une tache d'eau plus claire autour de chaque
+      // île trop petite pour se voir de loin. La couche additionne les
+      // points voisins et colore tout ce qui dépasse un seuil, donc les
+      // halos d'un archipel se fondent en une seule forme. Ils s'effacent
+      // quand les îles deviennent visibles par elles-mêmes.
+      {
+        id: 'halos-iles',
+        type: 'heatmap',
+        source: 'iles',
+        maxzoom: 8,
+        paint: {
+          'heatmap-weight': 1,
+          'heatmap-intensity': 1,
+          // r0 est le rayon voulu en pixels au zoom 0. La couleur s'arrête à
+          // 0,8 fois le rayon donné à la couche, d'où le facteur 1,25.
+          'heatmap-radius': ['interpolate', ['exponential', 2], ['zoom'],
+            0, ['*', 1.25, ['get', 'r0']],
+            8, ['*', 320, ['get', 'r0']]],
+          'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'],
+            0, 'rgba(255, 255, 255, 0)',
+            0.016, 'rgba(255, 255, 255, 0)',
+            0.03, 'rgba(255, 255, 255, 0.46)',
+            1, 'rgba(255, 255, 255, 0.46)'],
+          'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 4.5, 1, 7, 0],
+        },
+      },
       line('cours-eau', 'waterway', isLine, '#bddcec', width(8, 0.6, 14, 2.5), { minzoom: 7 }),
       fill('batiments', 'building', null, '#d5c9b8', { minzoom: 14 }),
       line('rues', 'transportation', roads('minor', 'service', 'track', 'path'), '#ffffff', width(12, 0.6, 18, 10), { minzoom: 12 }),
@@ -397,6 +488,9 @@ function ensureGameMap() {
     app.map.once('idle', () => {
       mapDrawn();
       sinceOpening();
+      // Le hublot de la page d'accueil montre la carte à partir d'ici : avant,
+      // il ne verrait qu'un fond uni.
+      $('game').classList.add('drawn');
     });
     watchMapLag(app.map);
     // Derrière le hublot du sas, chaque glissement fini lance le suivant.
@@ -1449,6 +1543,7 @@ function renderStart(state) {
 // rien ouvrir. Elle ne va droit à la partie que si celle-ci est finie, ou si
 // un lieu est déjà ouvert et que son chrono court encore.
 async function enterDaily() {
+  warmMap();
   dailyEntry += 1;
   const entry = dailyEntry;
   renderAccountChip();

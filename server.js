@@ -29,6 +29,9 @@ const MAX_BODY_BYTES = 16 * 1024;
 const STATIC_ROOTS = [
   { prefix: '/vendor/maplibre/', dir: join(ROOT, 'node_modules', 'maplibre-gl', 'dist'), cache: 'public, max-age=604800' },
   { prefix: '/vendor/bricolage/', dir: join(ROOT, 'node_modules', '@fontsource-variable', 'bricolage-grotesque', 'files'), cache: 'public, max-age=604800' },
+  // Villes et îles de la vue du monde. Ces fichiers ne changent que quand on
+  // les reconstruit : le navigateur les garde une journée sans redemander.
+  { prefix: '/monde/', dir: join(ROOT, 'public', 'monde'), cache: 'public, max-age=86400' },
   // no-cache = revalidation par ETag : une mise à jour du jeu est vue tout de
   // suite, et un fichier inchangé coûte une réponse 304 vide.
   { prefix: '/', dir: join(ROOT, 'public'), cache: 'no-cache' },
