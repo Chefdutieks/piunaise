@@ -22,6 +22,7 @@ import { db, seedCatalog } from './src/db.js';
 import { ensureDaily, GameError, getState, ownsPractice, purgeOldPractice, startPractice, submitGuess, todayStr } from './src/game.js';
 import { invalidateLeaderboard, leaderboard } from './src/leaderboard.js';
 import { rumLines } from './src/rum.js';
+import { statsFor } from './src/stats.js';
 import { getTile, initTileCache, TILE_HEADERS, tileCacheBytes, warmTileCache } from './src/tiles.js';
 
 const MAX_BODY_BYTES = 16 * 1024;
@@ -453,6 +454,14 @@ const routes = [
     const board = await leaderboard(ctx.url.searchParams.get('scope'), todayStr(), ctx.user?.id ?? null);
     await track('classement', whoIs(ctx), { vue: board.scope });
     sendJson(ctx.res, 200, board);
+  }],
+
+  // Statistiques par thème : le tableau de bord du joueur, la moyenne de
+  // tous les joueurs et un classement par thème.
+  ['GET', /^\/api\/stats$/, async (ctx) => {
+    const stats = await statsFor(ctx.user?.id ?? null);
+    await track('stats', whoIs(ctx), { vue: ctx.url.searchParams.get('vue') === 'theme' ? 'theme' : 'joueur' });
+    sendJson(ctx.res, 200, stats);
   }],
 
   // Suivi : chiffres des 14 derniers jours et détail de la partie du jour.

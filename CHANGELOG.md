@@ -4,6 +4,31 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
+## [Non publié]
+
+### Ajouté
+
+- Le dévoilement d'une réponse se joue en quatre temps. Un trait part de la punaise vers le lieu, et une étiquette posée dessus compte les kilomètres : plus la réponse est loin, plus le trait dure, de 0,45 à 1,3 seconde. La punaise du lieu tombe au bout du trait, une onde part de sa pointe et la zone du score plein apparaît. Les points montent ensuite de zéro au score, avec le total de la partie. Enfin le mot du score, la pastille du lieu et le texte sur le lieu se posent.
+- Chaque score a son mot : "Dans le mille" quand la punaise est dans la zone, puis "À un cheveu", "Tout près", "Peut mieux faire", "À côté de la plaque", et "Trop tard" sans punaise posée.
+- Un bonus compte d'abord ses points simples, puis un "×2" se plaque à côté et le nombre double.
+- La punaise validée s'enfonce et passe à l'encre dès l'appui sur "Valider", sans attendre la réponse du serveur.
+- Trois moments ont un son et une vibration : la validation, l'arrivée du trait, le doublement d'un bonus. Le navigateur fabrique les sons, aucun fichier n'est chargé. Un bouton rond à côté du score les coupe, et le choix est gardé sur l'appareil.
+- Toucher la carte ou appuyer sur Entrée passe l'animation. Le bouton "Suivant" se débloque dès que le lieu est montré, avant la fin du compte des points. Un appareil réglé sur "moins de mouvement" voit le résultat d'un coup.
+- Les pays du monde entrent au catalogue : 164 pays, en plus des 33 pays insulaires et cités-États déjà présents. Un pays se joue sur son vrai contour, tiré de Natural Earth : cliquer n'importe où dedans vaut le score plein. `npm run countries` reconstruit `catalog/countries.json`.
+- Le classement a un onglet "Par thème" : les joueurs y sont rangés par moyenne de points par lieu, à partir de 5 lieux joués dans le thème.
+- Un onglet "Mes stats" montre la moyenne du joueur sur 100, une barre par thème comparée à la moyenne de tous les joueurs, et le détail par type de lieu. L'écran de résultat y mène par le bouton "Voir mes stats".
+
+### Modifié
+
+- Une partie est dosée par thème : 5 villes, 2 pays, 2 monuments ou sites, 1 lieu de nature. Avant, le type de lieu ne comptait pas : d'après la composition du catalogue, une partie comptait en moyenne 4 villes, presque jamais de pays, et 5 ou 6 monuments, sites classés, parcs, montagnes ou îles. Le dosage par niveau ne change pas : 4 lieux connus, 4 moyens, 2 difficiles. Les parties déjà tirées gardent leurs lieux.
+- Pour un lieu au contour réel manqué (pays, lac, île), le trait rejoint le point le plus proche du bord, et la distance affichée est celle-là, suivie de "du bord". Elle était mesurée jusqu'au centre, alors que le score dépendait déjà du bord. Une punaise posée dans le contour n'a plus de trait et affiche "dans la zone".
+- Hors d'un pays, le score baisse deux fois plus vite que pour un autre lieu : il reste 37 points sur 100 à 500 km de la frontière.
+- La mesure `revelation_prete` change de sens. Elle s'arrête quand le cadrage est posé et que les tuiles sont là, sans attendre la fin de l'animation. Elle comprend le déplacement de la carte, qui dure maintenant de 0,75 à 1,4 seconde selon la distance, contre 0,7 seconde avant.
+
+### Corrigé
+
+- Un point situé à la même latitude qu'un lieu au contour réel, de l'autre côté du globe, pouvait compter comme intérieur à ce contour. Le défaut n'avait pas d'effet sur les petits lieux du catalogue. Il en aurait eu sur un pays large comme la Russie.
+
 ## [0.4.0] - 2026-11-30
 
 ### Ajouté

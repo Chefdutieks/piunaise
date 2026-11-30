@@ -334,6 +334,15 @@ main { position: relative; }
 .dashes li.s2 { background: #f0914a; }
 .dashes li.s1 { background: #f0616c; }
 .running { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* La pastille du lieu qui vient d'être noté prend sa couleur en gonflant. */
+.dashes li.pop { animation: dot-pop 340ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+@keyframes dot-pop { 0% { transform: scale(1); } 45% { transform: scale(1.9); } 100% { transform: scale(1); } }
+/* Sons et vibrations : un bouton rond, barré quand ils sont coupés. */
+.sound-btn { appearance: none; flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.13); color: var(--blanc); cursor: pointer; }
+.sound-btn:hover { background: rgba(255, 255, 255, 0.24); }
+.sound-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sound-btn[aria-pressed="true"] .mute, .sound-btn[aria-pressed="false"] .waves { display: none; }
+.sound-btn[aria-pressed="false"] { color: rgba(255, 255, 255, 0.6); }
 
 /* Le lieu à trouver : un aplat de laiton sur toute la largeur, le nom en
    lettres étroites. En bonus l'aplat passe à l'encre. */
@@ -355,6 +364,9 @@ main { position: relative; }
 /* Texte sur le lieu, après la réponse : une colonne étroite, facile à lire. */
 .place-info { max-width: 64ch; margin-top: 8px; font-size: 15px; line-height: 1.38; }
 .place-info a { color: inherit; font-weight: 700; text-underline-offset: 3px; white-space: nowrap; }
+/* Voilé pendant le dévoilement : le texte garde sa place et ne dit rien. */
+.place-info { transition: opacity 260ms ease-out; }
+.place-info.veiled { opacity: 0; pointer-events: none; transition: none; }
 .sign.bonus .place-sub, .sign.bonus .place-hint, .sign.bonus .place-info, .sign.bonus .sign-meta { color: var(--blanc); }
 
 /* Jauge de vitesse : pleine au départ, vide quand le score atteint son plancher. */
@@ -418,6 +430,22 @@ main { position: relative; }
 .status .s3 { color: var(--moyen); }
 .status .s2 { color: var(--loin); }
 .status .s1 { color: var(--rate); }
+/* Score d'un lieu, une fois la réponse dévoilée : le nombre qui monte à
+   gauche, le mot et l'écart à droite. Le nombre reste à l'encre tant qu'il
+   compte, et prend la couleur de son palier en s'arrêtant. */
+.status.result { display: flex; align-items: center; gap: 4px 12px; min-height: 46px; }
+.status .tally { flex: none; display: flex; align-items: center; gap: 8px; }
+.status .score { min-width: 3.1ch; font-size: 40px; white-space: nowrap; transition: color 140ms linear; }
+.status .score.pending { opacity: 0.26; }
+.status .score.pop { animation: score-pop 300ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+@keyframes score-pop { 0% { transform: scale(1); } 40% { transform: scale(1.16); } 100% { transform: scale(1); } }
+/* Le doublement d'un bonus : un bloc d'encre qui se plaque à côté du score. */
+.status .times { padding: 1px 7px; background: var(--encre); color: var(--laiton); font-size: 17px; font-style: normal; font-weight: 800; font-stretch: 75%; animation: times-in 220ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+@keyframes times-in { from { transform: scale(2.2) rotate(-8deg); opacity: 0; } to { transform: none; opacity: 1; } }
+.status .outcome { min-width: 0; display: flex; flex-direction: column; line-height: 1.2; transition: opacity 200ms ease-out, transform 200ms ease-out; }
+.status .outcome.veiled { opacity: 0; transform: translateX(-6px); transition: none; }
+.status .outcome strong { font-size: 18px; font-weight: 800; font-stretch: 75%; }
+.status .outcome small { font-size: 14px; color: var(--gris); }
 .actionbar .btn { min-width: 136px; padding: 14px 24px; font-size: 17px; }
 
 /* Punaises sur la carte. La boîte fait 32 px de haut : la pointe du carré
@@ -442,6 +470,50 @@ main { position: relative; }
 .pin-shape.target { background: var(--direction); }
 .pin-shape.target span { color: var(--blanc); }
 .pin-shape.draft { background: var(--laiton); border: 2.5px solid var(--encre); }
+
+/* Dévoilement. La punaise validée s'enfonce et passe à l'encre. Les
+   transformations se lisent de droite à gauche : la rotation d'abord, puis
+   l'écrasement, qui reste ainsi vertical à l'écran. */
+.pin-shape.draft.stamped { background: var(--encre); border: 2px solid var(--blanc); animation: pin-stamp 190ms ease-out; }
+@keyframes pin-stamp {
+  0% { transform: translateY(-6px) scale(1.1) rotate(-45deg); }
+  55% { transform: translateY(3px) scale(1.14, 0.8) rotate(-45deg); }
+  100% { transform: rotate(-45deg); }
+}
+/* La punaise du lieu tombe au bout du trait et rebondit. */
+.pin-icon.drop .pin-shape { animation: pin-drop 460ms cubic-bezier(0.3, 0.7, 0.3, 1) both; }
+@keyframes pin-drop {
+  0% { transform: translateY(-48px) scale(0.7) rotate(-45deg); opacity: 0; }
+  55% { transform: translateY(0) scale(1.16, 0.78) rotate(-45deg); opacity: 1; }
+  78% { transform: translateY(-6px) scale(0.96, 1.06) rotate(-45deg); }
+  100% { transform: rotate(-45deg); }
+}
+/* Une onde part de sa pointe, à la couleur du score. "Dans le mille" en
+   lance une seconde. */
+.pin-icon.t4 { --onde: var(--direction); }
+.pin-icon.t3 { --onde: var(--moyen); }
+.pin-icon.t2 { --onde: var(--loin); }
+.pin-icon.t1 { --onde: var(--rate); }
+.pin-icon.ripple::before, .pin-icon.ripple.bullseye::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  margin: 0 0 -7px -7px;
+  border: 2.5px solid var(--onde, var(--direction));
+  border-radius: 50%;
+  pointer-events: none;
+  animation: pin-ripple 720ms ease-out 200ms both;
+}
+.pin-icon.ripple.bullseye::after { animation-delay: 400ms; }
+@keyframes pin-ripple { from { transform: scale(0.2); opacity: 0.95; } to { transform: scale(5.6); opacity: 0; } }
+/* L'étiquette qui compte les kilomètres, posée au milieu du trait. */
+.dist-tag { pointer-events: none; }
+.dist-tag span { transition: opacity 120ms linear; }
+.dist-tag.early span { opacity: 0; }
+.dist-tag span { display: block; padding: 2px 8px; background: var(--encre); color: var(--laiton); font-size: 15px; font-weight: 800; font-stretch: 75%; font-variant-numeric: tabular-nums; line-height: 1.25; white-space: nowrap; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); }
 
 /* ---- Fin de partie ---------------------------------------------------- */
 
@@ -545,6 +617,32 @@ main { position: relative; }
 .board .empty { padding: 24px 8px; color: var(--gris); }
 .board .note { margin-top: 10px; }
 
+/* ---- Statistiques ------------------------------------------------------ */
+
+/* Les thèmes du classement par thème : des onglets un cran plus petits. */
+.tabs.sub .tab { padding: 6px 13px; font-size: 14px; }
+/* La moyenne du joueur, en très grand sur un aplat de laiton. */
+.stat-hero { --surface: var(--laiton); padding: 16px 18px 14px; background: var(--laiton); }
+.stat-number { font-size: clamp(76px, 22vw, 124px); font-weight: 800; font-stretch: 75%; line-height: 0.86; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.stat-label { margin-top: 8px; font-weight: 700; }
+.stat-meta { font-size: 14px; }
+.board h3 { margin: 20px 0 8px; font-size: 24px; font-weight: 800; font-stretch: 75%; line-height: 1.05; }
+/* Une barre par thème, toutes sur la même échelle de 0 à 100. L'aplat
+   d'encre est la moyenne du joueur, le trait fin celle de tous les joueurs,
+   détouré de blanc pour rester lisible sur l'encre. */
+.bar-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 12px; font-size: 13px; font-weight: 600; color: var(--gris); }
+.bar-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.bar-legend .lg-me { width: 18px; height: 10px; background: var(--encre); }
+.bar-legend .lg-all { width: 2px; height: 16px; background: var(--gris); }
+.bars { list-style: none; display: grid; gap: 14px; margin: 0; padding: 0; }
+.bars li { display: grid; grid-template-columns: minmax(92px, 32%) 1fr 36px; align-items: center; column-gap: 10px; row-gap: 2px; }
+.bar-label { font-weight: 700; line-height: 1.15; }
+.bar-track { position: relative; height: 12px; background: var(--talus); }
+.bar-fill { position: absolute; inset: 0 auto 0 0; border-radius: 0 3px 3px 0; background: var(--encre); }
+.bar-tick { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--gris); box-shadow: 0 0 0 2px var(--blanc); }
+.bar-value { text-align: right; font-size: 22px; font-weight: 800; font-stretch: 75%; line-height: 1; font-variant-numeric: tabular-nums; }
+.bar-note { grid-column: 2 / -1; font-size: 13px; color: var(--gris); }
+
 .toast {
   position: fixed;
   left: 14px;
@@ -582,5 +680,7 @@ main { position: relative; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .speed i { transition: none; }
+  .speed i, .place-info, .status .outcome, .status .score { transition: none; }
+  .pin-shape.draft.stamped, .pin-icon.drop .pin-shape, .status .score.pop, .status .times, .dashes li.pop { animation: none; }
+  .pin-icon.ripple::before, .pin-icon.ripple.bullseye::after { display: none; }
 }

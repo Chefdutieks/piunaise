@@ -94,6 +94,10 @@
       <div class="lane" id="lane">
         <ol class="dashes" id="dots" aria-label="Progression"></ol>
         <span class="running" id="running"></span>
+        <!-- Coupe ou remet les sons et les vibrations du dévoilement. -->
+        <button class="sound-btn" id="soundBtn" type="button" aria-pressed="true" aria-label="Sons et vibrations">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path class="waves" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/><path class="mute" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
+        </button>
       </div>
 
       <div class="hero" id="hero" hidden>
@@ -103,6 +107,7 @@
         <div class="hero-actions">
           <button class="btn primary" id="shareBtn" type="button">Copier mon résultat</button>
           <button class="btn outline" id="heroBoard" type="button">Voir le classement</button>
+          <button class="btn outline" id="heroStats" type="button">Voir mes stats</button>
           <button class="btn outline" id="replayBtn" type="button">Jouer une partie d'essai</button>
           <button class="btn outline" id="heroSignin" type="button" hidden>Me connecter pour garder mes scores</button>
           <button class="btn ghost" id="backBtn" type="button" hidden>Revenir à la partie du jour</button>
@@ -181,13 +186,17 @@
 
   <dialog class="sheet" id="boardDialog">
     <div class="sheet-head">
-      <h2>Classement</h2>
+      <h2 id="boardTitle">Classement</h2>
       <button class="icon-btn" type="button" data-close aria-label="Fermer">×</button>
     </div>
+    <!-- Trois classements au score, un classement par thème, et le tableau
+         de bord du joueur. -->
     <div class="tabs" role="tablist">
       <button class="tab" type="button" role="tab" data-scope="day">Aujourd'hui</button>
       <button class="tab" type="button" role="tab" data-scope="week">7 jours</button>
       <button class="tab" type="button" role="tab" data-scope="all">Depuis le début</button>
+      <button class="tab" type="button" role="tab" data-scope="theme">Par thème</button>
+      <button class="tab" type="button" role="tab" data-scope="stats">Mes stats</button>
     </div>
     <div class="board" id="board"></div>
   </dialog>

@@ -23,7 +23,9 @@ npm test
 ## Règles du jeu
 
 - Une seule partie par jour, la même pour tout le monde. Elle change à minuit, heure de Paris.
-- Chaque partie tire 4 lieux connus, 4 de notoriété moyenne et 2 difficiles, dans un ordre mélangé. À l'intérieur d'un niveau, le choix est un hasard pur, sans regard pour le type de lieu. Un lieu ne revient qu'une fois son niveau épuisé.
+- Chaque partie tire 4 lieux connus, 4 de notoriété moyenne et 2 difficiles, dans un ordre mélangé.
+- Chaque partie est aussi dosée par thème : 5 villes, 2 pays, 2 monuments ou sites, 1 lieu de nature (`THEME_QUOTA` dans `src/game.js`, thèmes dans `src/db.js`). Le thème et le niveau de chaque lieu sont tirés indépendamment. Dans une case, le choix est un hasard pur, et un lieu ne revient qu'une fois sa case épuisée.
+- Un pays se joue sur son vrai contour : cliquer n'importe où dedans vaut le score plein. Dehors, le score baisse avec la distance à la frontière, deux fois plus vite que pour un autre lieu : il reste 37 points sur 100 à 500 km. La liste compte les États membres ou observateurs des Nations unies, le Kosovo et Taïwan. Les pays connus sont listés à la main, les petits pays peu peuplés sont difficiles (`countryTier` dans `src/db.js`).
 - Le niveau d'un lieu vient du nombre de Wikipédia qui ont une page sur lui, avec des seuils par type (`FAME_CUTS` dans `src/db.js`).
 - Une ville entre au tirage par sa notoriété ou par sa place dans son pays : capitale économique, deuxième ou troisième ville. Les petites villes sans notoriété restent dans le fichier mais ne sont jamais tirées (`cityTier` dans `src/db.js`).
 - Sous 30 000 habitants, une ville se joue si ses pages Wikipédia française et anglaise ont été lues au moins 12 000 fois en 60 jours. Saint-Tropez, Nuuk et Chamonix passent, les villages que seuls des robots ont documentés non.
@@ -37,6 +39,9 @@ npm test
 - Un lieu ponctuel a pour zone un cercle serré : 10 km pour un monument, 15 km pour une ville, 20 km pour un sommet.
 - Un lieu étendu (lac, île, pays insulaire, vallée, parc national, chaîne de montagnes, site naturel) a pour zone son contour réel, relevé dans OpenStreetMap et allégé à 260 points au plus. Un lieu sans contour fermé, comme une chaîne de montagnes, garde un ovale orienté. Sans aucune donnée, il reçoit un cercle de même surface que lui.
 - Une fois la réponse validée, la carte trace en vert la zone du score plein.
+- Le dévoilement se joue en quatre temps : un trait part de la punaise et une étiquette compte les kilomètres, la punaise du lieu tombe et sa zone apparaît, les points montent de zéro au score, puis le mot du score et le texte sur le lieu se posent. Un bonus compte ses points simples, puis les double. Toucher la carte passe l'animation, et un appareil réglé sur "moins de mouvement" voit le résultat d'un coup.
+- Trois moments ont un son et une vibration : la validation, l'arrivée du trait, le doublement d'un bonus. Le bouton rond à côté du score les coupe, et le choix est gardé sur l'appareil.
+- Le classement a un onglet par thème, qui range les joueurs par moyenne de points par lieu à partir de 5 lieux joués dans le thème. L'onglet "Mes stats" montre la moyenne du joueur, une barre par thème comparée à la moyenne de tous les joueurs, et le détail par type de lieu.
 - La réponse validée, le jeu affiche deux ou trois phrases sur le lieu : le début de son article dans Wikipédia en français, avec un lien vers l'article. Ce texte ne part jamais avant la réponse, il nomme souvent le pays.
 - Après la partie du jour, le bouton "Jouer une partie d'essai" tire 10 nouveaux lieux, hors classement, autant de fois qu'on veut.
 - La carte montre les aires urbaines et les grands axes à partir du zoom 4, avec une légende.
@@ -78,7 +83,7 @@ Tout vit dans `data/`, qui n'est pas versionné :
 - `data/punaise.db` : joueurs, parties, pins, classements.
 - `data/tiles/` : cache de la carte, supprimable sans perte.
 
-Le catalogue vient de Wikidata et tient dans `catalog/catalog.json` : 6 743 lieux, dont 4 518 se jouent. Les ovales des lieux étendus viennent d'OpenStreetMap et tiennent dans `catalog/zones.json`, leurs contours réels dans `catalog/shapes.json`. `npm run catalog` régénère le catalogue et les ovales, `npm run zones` seulement les ovales, `npm run shapes` seulement les contours. Les textes sur les lieux viennent de Wikipédia en français (CC BY-SA 4.0) et tiennent dans `catalog/texts.json`, que `npm run texts` régénère. Les villes et les halos d'îles que la carte montre dès la vue du monde viennent de Natural Earth (domaine public) et tiennent dans `public/monde/`, que `npm run world` régénère.
+Le catalogue vient de Wikidata et tient dans `catalog/catalog.json` : 6 743 lieux. Les 164 pays qui n'y figuraient pas viennent de Natural Earth (domaine public) et tiennent dans `catalog/countries.json`, avec leur contour et leur texte : `npm run countries` le régénère. En tout, 4 682 lieux se jouent. Les ovales des lieux étendus viennent d'OpenStreetMap et tiennent dans `catalog/zones.json`, leurs contours réels dans `catalog/shapes.json`. `npm run catalog` régénère le catalogue et les ovales, `npm run zones` seulement les ovales, `npm run shapes` seulement les contours. Les textes sur les lieux viennent de Wikipédia en français (CC BY-SA 4.0) et tiennent dans `catalog/texts.json`, que `npm run texts` régénère. Les villes et les halos d'îles que la carte montre dès la vue du monde viennent de Natural Earth (domaine public) et tiennent dans `public/monde/`, que `npm run world` régénère.
 
 Le constructeur accepte six options pour ne refaire qu'une partie du travail :
 
@@ -104,6 +109,8 @@ Le constructeur accepte six options pour ne refaire qu'une partie du travail :
 | `src/events.js` | Journal du serveur et suivi des joueurs |
 | `src/rum.js` | Contrôle des mesures envoyées par la page |
 | `src/leaderboard.js` | Classements jour, 7 jours, général |
+| `src/stats.js` | Statistiques par thème et classement par thème |
+| `src/shape.js` | Distance d'un point au contour d'un lieu |
 | `src/admin.js` | Pins perso |
 | `src/tiles.js` | Cache des tuiles de carte |
 | `public/` | Interface |

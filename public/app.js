@@ -27,6 +27,8 @@ const app = {
   // Clé de la partie d'essai ouverte, ou null pendant la daily.
   practiceKey: null,
   boardScope: 'day',
+  // Thème affiché dans le classement par thème.
+  boardTheme: 'villes',
   admin: { map: null, markers: [], draft: null, editing: null, data: null },
 };
 
@@ -131,7 +133,174 @@ const tier = (points) => (points >= 95 ? 4 : points >= 75 ? 3 : points >= 40 ? 2
 const tierOf = (item) => tier(item.points / item.multiplier);
 const SQUARES = { 4: '🟩', 3: '🟨', 2: '🟧', 1: '🟥' };
 
+// Le mot qui accompagne le score d'un lieu. "Dans le mille" dit que la
+// punaise est dans la zone du score plein, même si la lenteur a coûté des
+// points. Les autres mots suivent le palier du score.
+const VERDICTS = { 4: 'À un cheveu', 3: 'Tout près', 2: 'Peut mieux faire', 1: 'À côté de la plaque' };
+const verdictOf = (item) => (item.missed ? 'Trop tard' : item.bullseye ? 'Dans le mille' : VERDICTS[tierOf(item)]);
+
+// Écart affiché d'une réponse. Un lieu au contour réel se mesure à son bord,
+// et une punaise posée dedans n'a pas d'écart.
+const hasOutline = (item) => Boolean(item.zone.rings);
+const gapKm = (item) => (item.edge ? item.edge.km : item.distKm);
+
 const ordinal = (n) => (n === 1 ? '1er' : `${n}e`);
+
+// ---- Sons et vibrations ---------------------------------------------------
+
+// Trois moments du jeu s'entendent : la punaise validée, l'arrivée du trait
+// sur le lieu, le doublement d'un bonus. Le navigateur fabrique chaque son,
+// aucun fichier n'est chargé. Un bouton les coupe, et le choix est gardé sur
+// l'appareil.
+const FEEL_KEY = 'piunaise.sons';
+const feel = { on: true, context: null };
+try {
+  feel.on = localStorage.getItem(FEEL_KEY) !== '0';
+} catch {
+  // Stockage refusé (navigation privée) : les sons restent actifs.
+}
+
+function audio() {
+  if (!feel.on) return null;
+  const Context = window.AudioContext ?? window.webkitAudioContext;
+  if (!Context) return null;
+  feel.context ??= new Context();
+  if (feel.context.state === 'suspended') feel.context.resume().catch(() => {});
+  return feel.context;
+}
+
+// Une note brève : attaque de 12 ms, puis extinction. to fait glisser la
+// hauteur, pour le bruit sourd d'une punaise qu'on enfonce.
+function note(hertz, { at = 0, ms = 180, type = 'triangle', gain = 0.09, to = null } = {}) {
+  const context = audio();
+  if (!context) return;
+  const start = context.currentTime + at;
+  const end = start + ms / 1000;
+  const oscillator = context.createOscillator();
+  const volume = context.createGain();
+  oscillator.type = type;
+  oscillator.frequency.setValueAtTime(hertz, start);
+  if (to) oscillator.frequency.exponentialRampToValueAtTime(to, end);
+  volume.gain.setValueAtTime(0.0001, start);
+  volume.gain.exponentialRampToValueAtTime(gain, start + 0.012);
+  volume.gain.exponentialRampToValueAtTime(0.0001, end);
+  oscillator.connect(volume).connect(context.destination);
+  oscillator.start(start);
+  oscillator.stop(end + 0.03);
+}
+
+function buzz(pattern) {
+  // Le navigateur refuse de vibrer tant que le joueur n'a pas touché la page.
+  if (!feel.on || navigator.userActivation?.hasBeenActive === false) return;
+  try {
+    navigator.vibrate?.(pattern);
+  } catch {
+    // Vibration refusée par le navigateur : sans importance.
+  }
+}
+
+// Plus la réponse est bonne, plus le son monte. Seul "dans le mille" a droit
+// à trois notes : s'il sonnait comme les autres, il ne se remarquerait plus.
+const CUES = {
+  stamp() {
+    note(170, { ms: 90, type: 'sine', gain: 0.2, to: 70 });
+    buzz(12);
+  },
+  bullseye() {
+    note(659.25, { ms: 200 });
+    note(987.77, { at: 0.09, ms: 300 });
+    note(1318.51, { at: 0.18, ms: 420, gain: 0.05 });
+    buzz([16, 50, 26]);
+  },
+  near() {
+    note(587.33, { ms: 260 });
+    buzz(14);
+  },
+  mid() {
+    note(392, { ms: 240, type: 'sine', gain: 0.11 });
+    buzz(14);
+  },
+  far() {
+    note(196, { ms: 240, type: 'sine', gain: 0.14, to: 130 });
+    buzz(14);
+  },
+  double() {
+    note(880, { ms: 90 });
+    note(1174.66, { at: 0.07, ms: 170 });
+  },
+};
+const cueOf = (item) => (item.bullseye ? 'bullseye' : item.missed ? 'far' : { 4: 'near', 3: 'near', 2: 'mid', 1: 'far' }[tierOf(item)]);
+
+function paintSoundButton() {
+  $('soundBtn').setAttribute('aria-pressed', String(feel.on));
+  $('soundBtn').title = feel.on ? 'Couper les sons et les vibrations' : 'Remettre les sons et les vibrations';
+}
+
+function toggleSound() {
+  feel.on = !feel.on;
+  try {
+    localStorage.setItem(FEEL_KEY, feel.on ? '1' : '0');
+  } catch {
+    // Le choix vaudra pour cette visite seulement.
+  }
+  paintSoundButton();
+  if (feel.on) CUES.near();
+}
+
+// ---- Séquences ------------------------------------------------------------
+
+// Une séquence joue des étapes datées et des animations image par image.
+// endSequence() l'amène d'un coup à son état final : le joueur pressé touche
+// la carte, l'onglet passe à l'arrière-plan, ou l'appareil demande moins de
+// mouvement. Chaque étape reçoit alors final = true et pose son résultat
+// sans effet. Une seule séquence tourne à la fois.
+let sequence = null;
+
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Départ rapide, arrivée lente : le compteur ralentit avant de s'arrêter.
+const easeOut = (t) => 1 - (1 - t) ** 3;
+
+function playSequence({ steps = [], tweens = [] }) {
+  endSequence();
+  const origin = performance.now();
+  const pending = [...steps].sort((a, b) => a.at - b.at);
+  let frame = 0;
+  const advance = (elapsed) => {
+    const final = elapsed === Infinity;
+    while (pending.length && pending[0].at <= elapsed) pending.shift().run(final);
+    let moving = false;
+    for (const tween of tweens) {
+      if (tween.done || elapsed < tween.from) {
+        moving ||= !tween.done;
+        continue;
+      }
+      const progress = Math.min(1, (elapsed - tween.from) / tween.ms);
+      tween.paint(final ? 1 : easeOut(progress));
+      tween.done = progress === 1;
+      moving ||= !tween.done;
+    }
+    return moving || pending.length > 0;
+  };
+  const tick = () => {
+    if (!sequence) return;
+    if (advance(performance.now() - origin)) frame = requestAnimationFrame(tick);
+    else sequence = null;
+  };
+  sequence = {
+    end() {
+      cancelAnimationFrame(frame);
+      sequence = null;
+      advance(Infinity);
+    },
+  };
+  // Un onglet masqué ne dessine aucune image : la séquence n'avancerait pas.
+  if (document.hidden || reducedMotion()) sequence.end();
+  else frame = requestAnimationFrame(tick);
+}
+
+function endSequence() {
+  sequence?.end();
+}
 
 // ---- Carte ----------------------------------------------------------------
 
@@ -431,13 +600,25 @@ function pairOf(item, label = '') {
     : [zoneRing(target, item.zone)];
   const lngs = [...(guess ? [guess[0]] : []), ...rings.flatMap((ring) => ring.map((p) => p[0]))];
   const lats = [...(guess ? [guess[1]] : []), ...rings.flatMap((ring) => ring.map((p) => p[1]))];
+  // Le trait part de la réponse. Il rejoint le bord du lieu quand le serveur
+  // l'envoie (un pays, un lac manqué), sinon son centre. Une punaise posée
+  // dans un contour réel n'a pas de trait : elle est déjà sur le lieu.
+  let reach = null;
+  if (guess && item.edge) {
+    let edgeLng = item.edge.lng;
+    while (edgeLng - guess[0] > 180) edgeLng -= 360;
+    while (edgeLng - guess[0] < -180) edgeLng += 360;
+    reach = [edgeLng, item.edge.lat];
+  } else if (guess && !(hasOutline(item) && item.bullseye)) {
+    reach = target;
+  }
   return {
     guess,
     target,
+    reach,
+    reachKm: reach ? gapKm(item) : 0,
     label,
-    feature: guess
-      ? { type: 'Feature', geometry: { type: 'LineString', coordinates: [guess, target] }, properties: {} }
-      : null,
+    feature: reach ? lineOf(guess, reach) : null,
     zone: { type: 'Feature', geometry: { type: 'MultiPolygon', coordinates: rings.map((ring) => [ring]) }, properties: {} },
     // Le cadre contient la réponse et toute la zone, pas seulement son centre.
     bounds: [
@@ -447,6 +628,23 @@ function pairOf(item, label = '') {
   };
 }
 
+const lineOf = (from, to) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: [from, to] }, properties: {} });
+const collection = (features) => ({ type: 'FeatureCollection', features });
+
+// Point à la fraction t du segment a-b, tel que la carte le dessine. Une
+// ligne droite sur une carte Mercator n'avance pas à pas égaux en latitude.
+const mercatorY = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+const latitudeOf = (y) => (Math.atan(Math.exp(y)) * 360) / Math.PI - 90;
+const along = (a, b, t) => [a[0] + (b[0] - a[0]) * t, latitudeOf(mercatorY(a[1]) + (mercatorY(b[1]) - mercatorY(a[1])) * t)];
+
+// La zone du score plein apparaît en fondu. flash la fait briller un
+// instant, quand la punaise est tombée dedans.
+const ZONE_FILL = 0.16;
+function setZones(visible, { flash = false } = {}) {
+  app.map.setPaintProperty('zones-fond', 'fill-opacity', visible ? (flash ? 0.46 : ZONE_FILL) : 0);
+  app.map.setPaintProperty('zones-bord', 'line-opacity', visible ? 1 : 0);
+}
+
 // Remplace tout ce qui est dessiné sur la carte de jeu par ces réponses.
 function drawPairs(pairs) {
   clearPins(app.markers);
@@ -454,9 +652,9 @@ function drawPairs(pairs) {
     if (pair.guess) addPin(app.map, app.markers, pair.guess, 'guess', pair.label);
     addPin(app.map, app.markers, pair.target, 'target', pair.label);
   }
-  const collection = (features) => ({ type: 'FeatureCollection', features });
   app.map.getSource('traits').setData(collection(pairs.map((p) => p.feature).filter(Boolean)));
   app.map.getSource('zones').setData(collection(pairs.map((p) => p.zone)));
+  setZones(pairs.length > 0);
 }
 
 // Diffère une action jusqu'à ce que la carte soit prête. Le texte de la page
@@ -465,11 +663,25 @@ const onMap = (action) => app.mapReady.then(action);
 
 const MAX_REVEAL_ZOOM = { monde: 5.5, pays: 9.5, ville: 15 };
 
-function focusPair(bounds, precision) {
+// Cadrage d'une réponse : la marge et le zoom maximal.
+function framing(precision) {
   const size = app.map.getContainer().getBoundingClientRect();
   // Une marge plus grande que la moitié de la carte ferait échouer le cadrage.
   const padding = Math.max(20, Math.min(70, size.width / 5, size.height / 5));
-  app.map.fitBounds(bounds, { padding, maxZoom: MAX_REVEAL_ZOOM[precision] ?? 5.5, duration: 700 });
+  return { padding, maxZoom: MAX_REVEAL_ZOOM[precision] ?? 5.5 };
+}
+
+function focusPair(bounds, precision, duration = 700) {
+  app.map.fitBounds(bounds, { ...framing(precision), duration });
+}
+
+// Longueur à l'écran, en pixels, d'un trait de km kilomètres une fois la
+// carte cadrée sur bounds. MapLibre compte ses zooms sur des tuiles de 512 px.
+function screenLength(km, bounds, precision) {
+  const camera = app.map.cameraForBounds(bounds, framing(precision));
+  if (!camera) return 0;
+  const metersPerPixel = (40075016.686 * Math.cos((camera.center.lat * Math.PI) / 180)) / (512 * 2 ** camera.zoom);
+  return (km * 1000) / metersPerPixel;
 }
 
 // ---- Partie ---------------------------------------------------------------
@@ -502,8 +714,16 @@ function ensureGameMap() {
         styleLoaded();
         const zoneColor = getComputedStyle(document.documentElement).getPropertyValue('--carte-zone').trim();
         app.map.addSource('zones', { type: 'geojson', data: EMPTY_LINES });
-        app.map.addLayer({ id: 'zones-fond', type: 'fill', source: 'zones', paint: { 'fill-color': zoneColor, 'fill-opacity': 0.16 } });
-        app.map.addLayer({ id: 'zones-bord', type: 'line', source: 'zones', paint: { 'line-color': zoneColor, 'line-width': 1.5 } });
+        // Invisible au départ : setZones la montre en fondu à la révélation.
+        const fade = { duration: 320, delay: 0 };
+        app.map.addLayer({
+          id: 'zones-fond', type: 'fill', source: 'zones',
+          paint: { 'fill-color': zoneColor, 'fill-opacity': 0, 'fill-opacity-transition': fade },
+        });
+        app.map.addLayer({
+          id: 'zones-bord', type: 'line', source: 'zones',
+          paint: { 'line-color': zoneColor, 'line-width': 1.5, 'line-opacity': 0, 'line-opacity-transition': fade },
+        });
         app.map.addSource('traits', { type: 'geojson', data: EMPTY_LINES });
         app.map.addLayer({
           id: 'traits',
@@ -515,6 +735,8 @@ function ensureGameMap() {
       });
     });
     app.map.on('click', (e) => {
+      // Pendant le dévoilement, toucher la carte passe l'animation.
+      if (app.phase === 'reveal') endSequence();
       if (app.phase !== 'guess' || app.busy) return;
       if (app.draft) app.draft.setLngLat(e.lngLat);
       else app.draft = addPin(app.map, app.markers, e.lngLat, 'draft', '', true);
@@ -531,15 +753,43 @@ function ensureGameMap() {
 // en attente est abandonnée au changement de vue suivant, au lieu de
 // s'arrêter plus tard sur une durée qui ne voudrait rien dire.
 let pendingMapTiming = null;
+function dropMapTiming() {
+  pendingMapTiming?.();
+  pendingMapTiming = null;
+}
+
 function timeMap(name) {
   const stop = rum.chrono(name);
   onMap(() => {
-    if (pendingMapTiming) app.map.off('idle', pendingMapTiming);
-    pendingMapTiming = () => {
+    dropMapTiming();
+    const done = () => {
       pendingMapTiming = null;
       stop();
     };
-    app.map.once('idle', pendingMapTiming);
+    app.map.once('idle', done);
+    pendingMapTiming = () => app.map.off('idle', done);
+  });
+}
+
+// Même mesure pendant le dévoilement. La carte y redessine le trait à chaque
+// image : "idle" n'arriverait qu'à la fin de l'animation et mesurerait sa
+// durée. On guette donc l'instant où le cadrage est posé et où toutes les
+// tuiles du fond sont là.
+function timeTiles(name) {
+  const stop = rum.chrono(name);
+  onMap(() => {
+    dropMapTiming();
+    const check = () => {
+      if (app.map.isMoving() || !app.map.isSourceLoaded('omt')) return;
+      dropMapTiming();
+      stop();
+    };
+    app.map.on('moveend', check);
+    app.map.on('sourcedata', check);
+    pendingMapTiming = () => {
+      app.map.off('moveend', check);
+      app.map.off('sourcedata', check);
+    };
   });
 }
 
@@ -583,18 +833,23 @@ function reportMapLag() {
 }
 
 // Un tiret par lieu, comme un marquage au sol. Les 3 derniers sont les bonus.
-function renderDots() {
+// pending : rang d'un lieu déjà répondu dont le score n'est pas encore
+// dévoilé. Sa pastille reste celle du lieu en cours, et le total ne compte
+// pas ses points. pop : rang de la pastille qui vient de prendre sa couleur.
+function renderDots({ pending = -1, pop = -1 } = {}) {
   const { daily } = app;
   $('dots').replaceChildren(...Array.from({ length: daily.total }, (_, i) => {
-    const done = daily.done[i];
+    const done = i === pending ? null : daily.done[i];
+    const current = pending >= 0 ? i === pending : i === daily.done.length && !daily.finished;
     const classes = [
       i >= daily.mainCount ? 'bonus' : '',
       i === daily.mainCount ? 'first-bonus' : '',
-      done ? `s${tierOf(done)}` : i === daily.done.length && !daily.finished ? 'now' : '',
+      done ? `s${tierOf(done)}` : current ? 'now' : '',
+      i === pop ? 'pop' : '',
     ];
     return h('li', { class: classes.filter(Boolean).join(' ') });
   }));
-  $('running').textContent = fmtPoints(daily.score);
+  $('running').textContent = fmtPoints(daily.score - (daily.done[pending]?.points ?? 0));
 }
 
 // ---- Vitesse --------------------------------------------------------------
@@ -656,8 +911,11 @@ const PRECISION_NOTE = {
 function renderPrompt() {
   const { daily } = app;
   const pin = daily.current;
+  endSequence();
+  revealStage += 1;
   app.phase = 'guess';
   app.draft = null;
+  $('status').className = 'status';
   onMap(() => {
     drawPairs([]);
     // Un bonus se joue sur une carte sans aucune frontière.
@@ -688,24 +946,60 @@ function renderPrompt() {
   $('primary').disabled = true;
 }
 
+// ---- Dévoilement ----------------------------------------------------------
+
+// Le dévoilement d'une réponse se joue en quatre temps.
+// 1. La carte cadre la réponse et le lieu, et un trait part de la punaise.
+//    Une étiquette posée sur le trait compte les kilomètres. Plus la réponse
+//    est loin, plus le trait met de temps : c'est l'attente du moment.
+// 2. Le trait arrive. La punaise du lieu tombe, sa zone apparaît, un son
+//    dit si c'est bon. Le bouton "Suivant" se débloque ici.
+// 3. Les points montent de zéro au score, et le total de la partie suit.
+//    Un bonus compte d'abord ses points simples, puis les double.
+// 4. Le mot du score, la pastille du lieu et le texte sur le lieu se posent.
+// Toucher la carte passe tout de suite à la fin.
+const REVEAL = {
+  lead: 140,          // la carte part avant le trait
+  noLine: 380,        // attente avant l'arrivée quand il n'y a pas de trait
+  count: 160,         // entre l'arrivée et le début du compte
+  double: 200,        // entre le compte simple et le doublement d'un bonus
+  doubleMs: 340,
+  flash: 300,         // durée de l'éclat de la zone pour un "dans le mille"
+  tagMinPx: 90,       // sous cette longueur à l'écran, le trait n'a pas d'étiquette
+  tagFrom: 0.18,      // part du trait à partir de laquelle l'étiquette se montre
+};
+// Durée du trait : 0,45 s pour 5 km, 0,9 s pour 1 000 km, 1,3 s au plus.
+const lineMs = (km) => Math.min(1300, 420 + 300 * Math.log10(1 + km / 20));
+// Durée du compte des points : 0,25 s pour un petit score, 0,65 s pour 100.
+const countMs = (points) => 240 + 4.1 * points;
+
+// Avance à chaque nouveau lieu : un dessin de carte resté en attente pour le
+// lieu d'avant ne doit plus rien toucher.
+let revealStage = 0;
+
+// La punaise validée s'enfonce et passe à l'encre, sans attendre le serveur :
+// le joueur voit sa réponse partir.
+function stampDraft() {
+  if (!app.draft) return;
+  app.draft.setDraggable(false);
+  app.draft.getElement().classList.replace('draggable', 'static');
+  app.draft.getElement().querySelector('.pin-shape').classList.add('stamped');
+  CUES.stamp();
+}
+
 function renderReveal(item) {
   const { daily } = app;
   app.phase = 'reveal';
+  const stamped = app.draft;
   app.draft = null;
+  const stage = ++revealStage;
   const pair = pairOf(item);
-  onMap(() => {
-    drawPairs([pair]);
-    // Les frontières reviennent à la révélation, pour situer l'erreur.
-    setBorders(true);
-    focusPair(pair.bounds, item.precision);
-  });
-  timeMap('revelation_prete');
-  setLegend({ borders: true, zone: true });
-  renderDots();
+  const base = item.points / item.multiplier;
+  const before = daily.score - item.points;
+  const slow = !item.missed && item.speedPct != null && item.speedPct < 100;
 
   // La jauge s'arrête sur la vitesse retenue par le serveur.
   stopSpeedGauge();
-  const slow = !item.missed && item.speedPct != null && item.speedPct < 100;
   paintGauge(item.seconds);
   $('speedLabel').textContent = item.missed ? 'Temps écoulé, aucune punaise posée'
     : item.speedPct == null ? ''
@@ -713,10 +1007,13 @@ function renderReveal(item) {
         : `Score plein, réponse en ${fmtDuration(item.seconds)}`;
 
   // Quelques lignes sur le lieu, tirées de Wikipédia. Elles prennent la
-  // place de la jauge, qui n'a plus rien à mesurer.
+  // place de la jauge, qui n'a plus rien à mesurer. Leur place est réservée
+  // tout de suite, pour que la carte ne change pas de taille en pleine
+  // animation, mais le texte reste voilé : il nomme souvent le pays.
   const { info } = item;
   $('speed').hidden = Boolean(info);
   $('placeInfo').hidden = !info;
+  $('placeInfo').classList.toggle('veiled', Boolean(info));
   if (info) {
     $('placeInfo').replaceChildren(
       `${info.text} `,
@@ -724,14 +1021,143 @@ function renderReveal(item) {
     );
   }
 
-  $('status').replaceChildren(
-    h('b', { class: `s${tierOf(item)}`, text: fmtPoints(item.points) }),
-    item.missed
-      ? ', temps écoulé'
-      : ` à ${fmtDist(item.distKm)}${slow ? `, vitesse ${item.speedPct} %` : ''}${item.bonus ? ', doublés' : ''}`,
-  );
+  // Le score du lieu : un nombre qui monte, puis un mot et le détail.
+  const score = h('b', { class: 'score pending', text: fmtPoints(0) });
+  const times = h('i', { class: 'times', text: `×${item.multiplier}`, hidden: '' });
+  const gap = item.missed ? 'aucune punaise posée'
+    : hasOutline(item) && item.bullseye ? 'dans la zone'
+      : `à ${fmtDist(gapKm(item))}${item.edge ? ' du bord' : ''}`;
+  const outcome = h('span', { class: 'outcome veiled' },
+    h('strong', { text: verdictOf(item) }),
+    h('small', { text: `${gap}${slow ? `, vitesse ${item.speedPct} %` : ''}` }));
+  $('status').className = 'status result';
+  $('status').replaceChildren(h('span', { class: 'tally' }, score, times), outcome);
   $('primary').textContent = daily.finished ? 'Voir le résultat' : 'Suivant';
-  $('primary').disabled = false;
+  $('primary').disabled = true;
+  setLegend({ borders: true, zone: false });
+  renderDots({ pending: item.idx });
+  timeTiles('revelation_prete');
+
+  const lineTime = pair.reach ? lineMs(pair.reachKm) : 0;
+  const arrival = REVEAL.lead + (pair.reach ? lineTime : REVEAL.noLine);
+  const countStart = arrival + REVEAL.count;
+  const countEnd = countStart + countMs(base);
+  const doubleStart = countEnd + REVEAL.double;
+  const end = item.bonus ? doubleStart + REVEAL.doubleMs : countEnd;
+
+  // Ce que la carte porte pour ce lieu. Chaque geste vérifie que la carte
+  // existe et que le joueur n'est pas déjà passé au lieu suivant.
+  const live = () => stage === revealStage && Boolean(app.map?.getSource('traits'));
+  const onStage = { target: null, tag: null };
+  const drawLine = (progress) => {
+    if (!pair.reach || !live()) return;
+    app.map.getSource('traits').setData(collection([lineOf(pair.guess, along(pair.guess, pair.reach, progress))]));
+    if (!onStage.tag) return;
+    onStage.tag.setLngLat(along(pair.guess, pair.reach, progress / 2));
+    onStage.tag.getElement().firstChild.textContent = fmtDist(pair.reachKm * progress);
+    // Au départ le trait est trop court : l'étiquette couvrirait la punaise.
+    onStage.tag.getElement().classList.toggle('early', progress < REVEAL.tagFrom);
+  };
+  const landTarget = (final) => {
+    if (!live() || onStage.target) return;
+    onStage.target = addPin(app.map, app.markers, pair.target, 'target');
+    const classes = [`t${tierOf(item)}`, ...(final ? [] : ['drop', 'ripple']), ...(item.bullseye ? ['bullseye'] : [])];
+    onStage.target.getElement().classList.add(...classes);
+    app.map.getSource('zones').setData(collection([pair.zone]));
+    setZones(true, { flash: item.bullseye && !final });
+  };
+
+  const prepare = () => {
+    if (stage !== revealStage) return;
+    // La punaise validée reste en place : seules les autres sont retirées.
+    clearPins(app.markers.filter((marker) => marker !== stamped));
+    app.markers = stamped ? [stamped] : [];
+    if (stamped) stamped.setLngLat(pair.guess);
+    else if (pair.guess) addPin(app.map, app.markers, pair.guess, 'guess');
+    app.map.getSource('traits').setData(EMPTY_LINES);
+    // Les frontières reviennent à la révélation, pour situer l'erreur.
+    setBorders(true);
+    // Le panneau vient de changer de hauteur : la carte reprend sa taille
+    // avant de cadrer, sinon le cadrage vise l'ancienne.
+    app.map.resize();
+    if (pair.reach && screenLength(pair.reachKm, pair.bounds, item.precision) >= REVEAL.tagMinPx) {
+      const element = h('div', { class: 'dist-tag early' }, h('span', { text: fmtDist(0) }));
+      onStage.tag = new maplibregl.Marker({ element, anchor: 'center' }).setLngLat(pair.guess).addTo(app.map);
+      app.markers.push(onStage.tag);
+    }
+    focusPair(pair.bounds, item.precision, reducedMotion() ? 0 : Math.max(750, arrival));
+  };
+  // Carte déjà là : elle se prépare avant la première étape. Sinon elle se
+  // préparera à son arrivée, et la dernière étape la complétera.
+  if (live()) prepare();
+  else onMap(prepare);
+
+  playSequence({
+    tweens: [
+      { from: REVEAL.lead, ms: Math.max(1, lineTime), paint: drawLine },
+      {
+        from: countStart,
+        ms: countMs(base),
+        paint(progress) {
+          score.classList.remove('pending');
+          score.textContent = fmtPoints(Math.round(base * progress));
+          $('running').textContent = fmtPoints(before + Math.round(base * progress));
+        },
+      },
+      ...(item.bonus ? [{
+        from: doubleStart,
+        ms: REVEAL.doubleMs,
+        paint(progress) {
+          score.textContent = fmtPoints(Math.round(base + (item.points - base) * progress));
+          $('running').textContent = fmtPoints(before + Math.round(base + (item.points - base) * progress));
+        },
+      }] : []),
+    ],
+    steps: [
+      {
+        at: arrival,
+        run(final) {
+          landTarget(final);
+          CUES[cueOf(item)]();
+          setLegend({ borders: true, zone: true });
+          // Le joueur pressé peut passer au lieu suivant dès qu'il a vu le lieu.
+          $('primary').disabled = false;
+        },
+      },
+      { at: arrival + REVEAL.flash, run: () => live() && setZones(true) },
+      {
+        at: countEnd,
+        run(final) {
+          score.classList.add(`s${tierOf(item)}`);
+          if (!final) score.classList.add('pop');
+          outcome.classList.remove('veiled');
+          if (!item.bonus) renderDots({ pop: final ? -1 : item.idx });
+        },
+      },
+      ...(item.bonus ? [
+        {
+          at: doubleStart,
+          run(final) {
+            times.hidden = false;
+            if (!final) CUES.double();
+          },
+        },
+        { at: end, run: (final) => renderDots({ pop: final ? -1 : item.idx }) },
+      ] : []),
+      {
+        at: end,
+        run() {
+          $('placeInfo').classList.remove('veiled');
+          // Carte arrivée après la fin (onglet resté masqué) : elle reçoit
+          // d'un coup le trait entier, la punaise du lieu et sa zone.
+          onMap(() => {
+            drawLine(1);
+            landTarget(true);
+          });
+        },
+      },
+    ],
+  });
 }
 
 // timeUp : le temps est écoulé. La réponse part avec la punaise posée, ou
@@ -742,6 +1168,7 @@ async function submitGuess({ timeUp = false } = {}) {
   stopSpeedGauge();
   reportMapLag();
   $('primary').disabled = true;
+  stampDraft();
   // wrap() ramène la longitude entre -180 et 180 si la carte a été déroulée.
   const pos = app.draft ? app.draft.getLngLat().wrap() : null;
   try {
@@ -764,6 +1191,8 @@ async function submitGuess({ timeUp = false } = {}) {
 async function onPrimary() {
   if (app.phase === 'guess') return submitGuess();
   if (app.phase !== 'reveal' || app.busy) return undefined;
+  // Le compte des points peut encore tourner : il se termine d'un coup.
+  endSequence();
   if (app.daily.finished) return renderFinished();
   // Demander l'état ouvre le pin suivant et démarre son chrono côté serveur.
   app.busy = true;
@@ -823,7 +1252,7 @@ function renderFinished() {
       item.subtitle,
       !item.missed && item.speedPct != null && item.speedPct < 100 ? `vitesse ${item.speedPct} %` : null,
     ].filter(Boolean).join(', ') })),
-  h('span', { class: 'd', text: item.missed ? 'Temps écoulé' : fmtDist(item.distKm) }),
+  h('span', { class: 'd', text: item.missed ? 'Temps écoulé' : hasOutline(item) && item.bullseye ? 'Dans la zone' : fmtDist(gapKm(item)) }),
   h('span', { class: 'pts', text: fmtPoints(item.points) }))));
 
   // La carte change de taille en passant en mode résultat.
@@ -951,6 +1380,11 @@ const BOARD_EMPTY = {
 async function loadBoard(scope) {
   app.boardScope = scope;
   for (const tab of document.querySelectorAll('.tab[data-scope]')) tab.setAttribute('aria-selected', String(tab.dataset.scope === scope));
+  $('boardTitle').textContent = scope === 'stats' ? 'Mes stats' : 'Classement';
+  if (scope === 'theme' || scope === 'stats') {
+    await loadStats(scope);
+    return;
+  }
   const host = $('board');
   let board;
   try {
@@ -975,9 +1409,123 @@ async function loadBoard(scope) {
   );
 }
 
-function openBoard() {
+function openBoard(scope = app.boardScope) {
   $('boardDialog').showModal();
-  loadBoard(app.boardScope);
+  loadBoard(scope);
+}
+
+// ---- Statistiques par thème -----------------------------------------------
+
+const plural = (count, one, many) => `${number.format(count)} ${count > 1 ? many : one}`;
+
+// Ligne d'un classement : le rang, le joueur, puis les colonnes demandées.
+const playerRow = (row, cells) => h('tr', { class: row.me ? 'me' : '' },
+  h('td', { text: String(row.rank) }),
+  h('td', { class: 'left who' }, row.pseudo, row.kind === 'guest' ? h('span', { class: 'guest', text: 'invité' }) : null),
+  ...cells.map(([value, main]) => h('td', { class: main ? 'main' : '', text: String(value) })));
+
+// Classement d'un thème : la moyenne des points par lieu, sur 100. Changer
+// de thème redessine le tableau sans rien redemander au serveur.
+function themeBoard(stats) {
+  const themes = stats.themes.filter((theme) => theme.key !== 'perso');
+  if (themes.length === 0) return [h('p', { class: 'empty', text: 'Aucun lieu joué pour l\'instant.' })];
+  if (!themes.some((theme) => theme.key === app.boardTheme)) app.boardTheme = themes[0].key;
+  const pills = h('div', { class: 'tabs sub', role: 'tablist' }, ...themes.map((theme) => h('button', {
+    class: 'tab',
+    type: 'button',
+    role: 'tab',
+    'aria-selected': String(theme.key === app.boardTheme),
+    text: theme.label,
+    onclick: () => {
+      app.boardTheme = theme.key;
+      $('board').replaceChildren(...themeBoard(stats));
+    },
+  })));
+  const rows = stats.boards[app.boardTheme] ?? [];
+  const note = `Moyenne des points par lieu, sur 100. Un joueur est classé à partir de ${stats.minPlaces} lieux joués dans le thème.`;
+  if (rows.length === 0) {
+    return [pills, h('p', { class: 'empty', text: `Personne n'a encore joué ${stats.minPlaces} lieux de ce thème.` }), h('p', { class: 'note', text: note })];
+  }
+  const head = h('tr', {}, h('th', { text: '#' }), h('th', { class: 'left', text: 'Joueur' }),
+    ...['Moyenne', 'Dans le mille', 'Lieux'].map((label) => h('th', { text: label })));
+  const body = rows.map((row) => playerRow(row, [[row.average, true], [row.bullseyes], [row.places]]));
+  return [pills, h('table', {}, h('thead', {}, head), h('tbody', {}, ...body)), h('p', { class: 'note', text: note })];
+}
+
+// Une barre par thème, sur une même échelle de 0 à 100 : la moyenne du
+// joueur en aplat d'encre, celle de tous les joueurs en trait fin.
+function themeBars(stats) {
+  const bar = (theme) => {
+    const fill = h('i', { class: 'bar-fill' });
+    fill.style.width = `${theme.mine?.average ?? 0}%`;
+    const tick = h('i', { class: 'bar-tick' });
+    tick.style.left = `${theme.all.average}%`;
+    const about = theme.mine
+      ? `${theme.label} : ${theme.mine.average} de moyenne sur ${plural(theme.mine.places, 'lieu', 'lieux')}. Tous les joueurs : ${theme.all.average}.`
+      : `${theme.label} : pas encore joué. Tous les joueurs : ${theme.all.average}.`;
+    return h('li', { title: about },
+      h('span', { class: 'bar-label', text: theme.label }),
+      h('span', { class: 'bar-track' }, theme.mine ? fill : null, tick),
+      h('b', { class: 'bar-value', text: theme.mine ? String(theme.mine.average) : '–' }),
+      h('small', { class: 'bar-note', text: theme.mine
+        ? `${plural(theme.mine.places, 'lieu', 'lieux')}, ${theme.mine.bullseyes} dans le mille, tous les joueurs ${theme.all.average}`
+        : `Pas encore joué, tous les joueurs ${theme.all.average}` }));
+  };
+  return h('ul', { class: 'bars' }, ...stats.themes.map(bar));
+}
+
+// Tableau de bord du joueur : sa moyenne en grand, ses thèmes, puis le
+// détail par type de lieu.
+function dashboard(stats) {
+  const { me } = stats;
+  if (!me) return [h('p', { class: 'empty', text: 'Joue une partie du jour pour voir tes stats. Les parties d\'essai ne comptent pas.' })];
+  const meta = [plural(me.places, 'lieu joué', 'lieux joués'), `${number.format(me.bullseyes)} dans le mille`, me.missed ? `${number.format(me.missed)} hors délai` : null];
+  const hero = h('div', { class: 'stat-hero' },
+    h('p', { class: 'stat-number', text: String(me.average) }),
+    h('p', { class: 'stat-label', text: 'points sur 100 par lieu, en moyenne' }),
+    h('p', { class: 'stat-meta', text: meta.filter(Boolean).join(', ') }));
+
+  // Point fort et point faible, parmi les thèmes assez joués pour compter.
+  const ranked = stats.themes.filter((theme) => theme.key !== 'perso' && theme.mine?.places >= stats.minPlaces)
+    .sort((a, b) => b.mine.average - a.mine.average);
+  const verdict = ranked.length >= 2 && ranked[0].mine.average > ranked.at(-1).mine.average
+    ? h('p', { class: 'note', text: `Point fort : ${ranked[0].label}. À travailler : ${ranked.at(-1).label}.` })
+    : null;
+  const legend = h('p', { class: 'bar-legend' },
+    h('span', {}, h('i', { class: 'lg-me' }), 'Toi'),
+    h('span', {}, h('i', { class: 'lg-all' }), 'Tous les joueurs'));
+
+  const played = stats.categories.filter((category) => category.mine);
+  const head = h('tr', {}, h('th', { class: 'left', text: 'Type de lieu' }),
+    ...['Lieux', 'Moyenne', 'Dans le mille', 'Tous les joueurs'].map((label) => h('th', { text: label })));
+  const body = played.map((category) => h('tr', {},
+    h('td', { class: 'left who', text: category.label }),
+    h('td', { text: number.format(category.mine.places) }),
+    h('td', { class: 'main', text: String(category.mine.average) }),
+    h('td', { text: number.format(category.mine.bullseyes) }),
+    h('td', { text: String(category.all.average) })));
+
+  return [
+    hero,
+    h('h3', { text: 'Par thème' }), legend, themeBars(stats), verdict,
+    h('h3', { text: 'Par type de lieu' }),
+    h('table', {}, h('thead', {}, head), h('tbody', {}, ...body)),
+    h('p', { class: 'note', text: 'Moyennes sur 100. Un bonus compte ici comme un lieu simple, et les parties d\'essai ne comptent pas.' }),
+  ];
+}
+
+async function loadStats(scope) {
+  const host = $('board');
+  let stats;
+  try {
+    stats = await api(`/api/stats?vue=${scope === 'theme' ? 'theme' : 'joueur'}`);
+  } catch (err) {
+    host.replaceChildren(h('p', { class: 'empty', text: err.message }));
+    return;
+  }
+  // Le joueur a pu changer d'onglet pendant la lecture.
+  if (app.boardScope !== scope) return;
+  host.replaceChildren(...(scope === 'theme' ? themeBoard(stats) : dashboard(stats)).filter(Boolean));
 }
 
 // ---- Compte ---------------------------------------------------------------
@@ -1248,6 +1796,7 @@ const EVENT_LABELS = {
   reponse: 'Réponse',
   partie_fin: 'Fin de partie',
   classement: 'Classement ouvert',
+  stats: 'Statistiques ouvertes',
   partage: 'Résultat copié',
   mise_en_ligne: 'Mise en ligne d\'une version',
   fusion: 'Fusion de deux fiches',
@@ -1400,6 +1949,8 @@ async function showAdmin() {
 const VIEW_NAMES = { welcome: 'connexion', start: 'accueil', game: 'partie', admin: 'admin' };
 
 function show(view) {
+  // Un dévoilement en cours se termine avant de changer d'écran.
+  endSequence();
   // Le sas affiche aussi la partie, réduite à sa carte et découpée en rond.
   // La carte reste seule à l'écran jusqu'à l'arrivée du premier lieu.
   const airlock = view === 'start';
@@ -1442,7 +1993,6 @@ async function showGame() {
 const DRIFT_TURN_SECONDS = 120;
 // Durée de l'ouverture du hublot, la même que dans la feuille de style.
 const OPENING_MS = 560;
-const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Vrai tant que le joueur attend dans le sas. La carte ne tourne que là :
 // une carte qui se chargerait après son départ ne doit pas se mettre à
 // tourner sous sa punaise.
@@ -1621,7 +2171,8 @@ async function route() {
 function wire() {
   $('primary').addEventListener('click', onPrimary);
   $('shareBtn').addEventListener('click', copyResult);
-  $('heroBoard').addEventListener('click', openBoard);
+  $('heroBoard').addEventListener('click', () => openBoard());
+  $('heroStats').addEventListener('click', () => openBoard('stats'));
   $('replayBtn').addEventListener('click', startPractice);
   $('heroSignin').addEventListener('click', openAccount);
   watchPseudo('pseudoInput', 'pseudoState');
@@ -1635,7 +2186,7 @@ function wire() {
   const follow = new ResizeObserver(alignPorthole);
   for (const element of [$('start'), ...$('start').children]) follow.observe(element);
   $('start').addEventListener('scroll', alignPorthole, { passive: true });
-  $('openBoard').addEventListener('click', openBoard);
+  $('openBoard').addEventListener('click', () => openBoard());
   $('openAccount').addEventListener('click', openAccount);
   $('guestForm').addEventListener('submit', onGuest);
   $('devForm').addEventListener('submit', onDevLogin);
@@ -1671,7 +2222,14 @@ function wire() {
     if (e.key !== 'Enter' || $('game').hidden || document.querySelector('dialog[open]')) return;
     if (e.target.closest('input, select, textarea, button, a')) return;
     if (!$('primary').disabled) onPrimary();
+    // Entrée pendant le début du dévoilement : l'animation passe à la fin.
+    else if (app.phase === 'reveal') endSequence();
   });
+  $('soundBtn').addEventListener('click', toggleSound);
+  paintSoundButton();
+  // Le navigateur n'autorise le son qu'après un geste : le premier appui
+  // sur la page prépare la sortie audio.
+  document.addEventListener('pointerdown', () => audio(), { once: true });
 
   setInterval(tickCountdown, 1000);
 
@@ -1679,6 +2237,8 @@ function wire() {
   // à minuit ou avancer sur un autre appareil. En pleine partie, seul le
   // passage de minuit compte.
   document.addEventListener('visibilitychange', () => {
+    // Un onglet masqué ne dessine plus : l'animation en cours se termine.
+    if (document.hidden) endSequence();
     if (document.hidden || app.busy) return;
     if (!$('start').hidden) {
       enterDaily().catch(() => {});
