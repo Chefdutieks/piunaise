@@ -50,8 +50,10 @@
   --carte-axe-bord: #c79a3c;
   --carte-frontiere: #6c7785;
   --carte-zone: #177245;
-  /* Qualité d'une réponse, de la meilleure à la plus lointaine. */
+  /* Qualité d'une réponse, de la meilleure à la plus lointaine : cinq
+     paliers, du vert franc au rouge. */
   --direction: #177245;
+  --proche: #5b8c00;
   --moyen: #8f6a00;
   --loin: #c8641c;
   --rate: #c2301f;
@@ -329,10 +331,13 @@ main { position: relative; }
 .dashes li.first-bonus { margin-left: 8px; }
 .dashes li.now { background: var(--blanc); box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.28); }
 .dashes li.bonus.now { background: var(--laiton); box-shadow: 0 0 0 3px rgba(245, 196, 0, 0.32); }
-.dashes li.s4 { background: #3fbf7f; }
-.dashes li.s3 { background: #e3c04a; }
-.dashes li.s2 { background: #f0914a; }
-.dashes li.s1 { background: #f0616c; }
+/* Cinq paliers sur fond d'encre. La clarté baisse du vert clair au rouge,
+   pour que l'ordre se lise aussi sans distinguer le vert du rouge. */
+.dashes li.s5 { background: #22c08a; }
+.dashes li.s4 { background: #c0e85a; }
+.dashes li.s3 { background: #f0b429; }
+.dashes li.s2 { background: #f2813c; }
+.dashes li.s1 { background: #e84d60; }
 .running { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* La pastille du lieu qui vient d'être noté prend sa couleur en gonflant. */
 .dashes li.pop { animation: dot-pop 340ms cubic-bezier(0.34, 1.56, 0.64, 1); }
@@ -426,7 +431,8 @@ main { position: relative; }
 }
 .status { min-width: 0; font-size: 15px; }
 .status b { font-size: 30px; font-weight: 800; font-stretch: 75%; line-height: 1; font-variant-numeric: tabular-nums; }
-.status .s4 { color: var(--direction); }
+.status .s5 { color: var(--direction); }
+.status .s4 { color: var(--proche); }
 .status .s3 { color: var(--moyen); }
 .status .s2 { color: var(--loin); }
 .status .s1 { color: var(--rate); }
@@ -490,7 +496,8 @@ main { position: relative; }
 }
 /* Une onde part de sa pointe, à la couleur du score. "Dans le mille" en
    lance une seconde. */
-.pin-icon.t4 { --onde: var(--direction); }
+.pin-icon.t5 { --onde: var(--direction); }
+.pin-icon.t4 { --onde: var(--proche); }
 .pin-icon.t3 { --onde: var(--moyen); }
 .pin-icon.t2 { --onde: var(--loin); }
 .pin-icon.t1 { --onde: var(--rate); }

@@ -4,6 +4,14 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
+## [0.5.1] - 2026-12-01
+
+### Modifié
+
+- La couleur d'un score a cinq paliers au lieu de quatre : vert franc à partir de 95 points, vert clair de 85 à 94, jaune de 70 à 84, orange de 40 à 69, rouge en dessous. Le vert exigeait 95 points : une punaise posée dans la zone du score plein en plus de 6 secondes sortait jaune. Elle reste maintenant verte jusqu'à 15 secondes, et ne descend jamais sous le jaune.
+- Le résultat copié suit ces paliers : 🎯 pour le vert franc, puis 🟩, 🟨, 🟧 et 🟥.
+- Hors de la zone, un score de 70 à 84 points s'accompagne du mot "Pas loin". "Tout près" commence à 85 points.
+
 ## [0.5.0] - 2026-11-30
 
 ### Ajouté

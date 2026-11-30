@@ -127,16 +127,24 @@ const fmtPoints = (points) => `${number.format(points)} ${points > 1 ? 'pts' : '
 
 const fmtDate = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 
-// Palier de couleur d'un score de pin, de 4 (dans le mille) à 1 (loin).
-const tier = (points) => (points >= 95 ? 4 : points >= 75 ? 3 : points >= 40 ? 2 : 1);
+// ---- Paliers ---------------------------------------------------------------
+
+// Palier de couleur d'un score de pin, de 5 (vert franc) à 1 (rouge). La
+// vitesse retire un point par seconde : une punaise posée dans la zone du
+// score plein en dix secondes vaut 91. Le vert commence donc à 85, et le
+// palier 5 distingue une réponse à la fois juste et rapide.
+const TIERS = [[95, 5], [85, 4], [70, 3], [40, 2]];
+const tier = (points) => TIERS.find(([floor]) => points >= floor)?.[1] ?? 1;
 // Un bonus compte double : son palier se lit sur le score avant doublement.
 const tierOf = (item) => tier(item.points / item.multiplier);
-const SQUARES = { 4: '🟩', 3: '🟨', 2: '🟧', 1: '🟥' };
+// Le résultat copié. Aucun carré vert clair n'existe : le palier 5 prend la
+// cible, le palier 4 le carré vert.
+const SQUARES = { 5: '🎯', 4: '🟩', 3: '🟨', 2: '🟧', 1: '🟥' };
 
 // Le mot qui accompagne le score d'un lieu. "Dans le mille" dit que la
 // punaise est dans la zone du score plein, même si la lenteur a coûté des
 // points. Les autres mots suivent le palier du score.
-const VERDICTS = { 4: 'À un cheveu', 3: 'Tout près', 2: 'Peut mieux faire', 1: 'À côté de la plaque' };
+const VERDICTS = { 5: 'À un cheveu', 4: 'Tout près', 3: 'Pas loin', 2: 'Peut mieux faire', 1: 'À côté de la plaque' };
 const verdictOf = (item) => (item.missed ? 'Trop tard' : item.bullseye ? 'Dans le mille' : VERDICTS[tierOf(item)]);
 
 // Écart affiché d'une réponse. Un lieu au contour réel se mesure à son bord,
@@ -229,7 +237,7 @@ const CUES = {
     note(1174.66, { at: 0.07, ms: 170 });
   },
 };
-const cueOf = (item) => (item.bullseye ? 'bullseye' : item.missed ? 'far' : { 4: 'near', 3: 'near', 2: 'mid', 1: 'far' }[tierOf(item)]);
+const cueOf = (item) => (item.bullseye ? 'bullseye' : item.missed ? 'far' : { 5: 'near', 4: 'near', 3: 'near', 2: 'mid', 1: 'far' }[tierOf(item)]);
 
 function paintSoundButton() {
   $('soundBtn').setAttribute('aria-pressed', String(feel.on));
