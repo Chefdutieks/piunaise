@@ -323,10 +323,11 @@ const WORLD_FILES = ['/monde/villes.json', '/monde/iles.json'];
 // Toutes les tuiles d'un zoom : 1 au zoom 0, 4 au zoom 1, 16 au zoom 2.
 const tilesOfZoom = (z) => Array.from({ length: 4 ** z }, (_, i) => `/tiles/${z}/${i % 2 ** z}/${Math.floor(i / 2 ** z)}.pbf`);
 
-// Demande au serveur ce que la carte affichera en premier, dès que le joueur
-// est reconnu et avant que la carte existe. Quand elle le demande à son
-// tour, le navigateur l'a déjà en cache. Les tuiles du zoom 2, celui d'un
-// continent, suivent quand la page n'a plus rien d'urgent.
+// Demande au serveur ce que la carte affichera en premier, avant que la carte
+// existe : dès que le joueur est reconnu, ou dès la page de connexion pour un
+// visiteur. Quand elle le demande à son tour, le navigateur l'a déjà en
+// cache. Les tuiles du zoom 2, celui d'un continent, suivent quand la page
+// n'a plus rien d'urgent.
 let mapWarmed = false;
 function warmMap() {
   if (mapWarmed) return;
@@ -345,6 +346,28 @@ function warmMap() {
   });
 }
 
+// Un visiteur pas encore reconnu passe par la page de connexion. La carte
+// n'y était créée qu'après son inscription : sa première carte arrivait deux
+// à trois fois plus tard que celle d'un joueur qui revient. Elle se prépare
+// donc pendant qu'il choisit son pseudo, cachée, et le sas la trouve déjà
+// dessinée. Rien ne part tant qu'il n'a pas touché au champ du pseudo : un
+// visiteur qui lit la page et repart ne coûte rien.
+const MAP_PREP_DELAY_MS = 300;
+// Vrai dès que la page de connexion s'est affichée pendant cette visite.
+let cameViaWelcome = false;
+let mapPrepStarted = false;
+function prepareMapForVisitor() {
+  if (mapPrepStarted) return;
+  mapPrepStarted = true;
+  warmMap();
+  // Le clavier d'un téléphone finit de monter avant ce travail.
+  setTimeout(() => {
+    // Inscrit entre-temps : la carte existe déjà, ou le sas va la créer.
+    if (app.map || $('welcome').hidden) return;
+    ensureGameMap();
+  }, MAP_PREP_DELAY_MS);
+}
+
 function gameStyle() {
   const width = (...stops) => ['interpolate', ['exponential', 1.5], ['zoom'], ...stops];
   const isLine = ['==', ['geometry-type'], 'LineString'];
@@ -359,6 +382,10 @@ function gameStyle() {
     ...extra,
   });
   const landBorder = (level) => ['all', ['==', ['get', 'admin_level'], level], ['!=', ['get', 'maritime'], 1]];
+  // Une couche que le jeu masque puis remontre déclare sa visibilité. Sans
+  // cela, le premier "visible" de setBorders passe pour un changement, et
+  // MapLibre recharge toutes les tuiles déjà dessinées.
+  const toggled = (layer) => ({ ...layer, layout: { ...layer.layout, visibility: 'visible' } });
   const roads = (...names) => ['all', isLine, classIn(...names)];
 
   // Les couleurs que la légende reprend sont définies une seule fois, dans
@@ -459,8 +486,8 @@ function gameStyle() {
       // Grands axes : autoroutes et voies rapides, dès le zoom 4.
       line('axes-bord', 'transportation', roads('motorway', 'trunk'), axisEdge, width(4, 1.3, 8, 2.8, 12, 5, 18, 22), { minzoom: 4 }),
       line('axes', 'transportation', roads('motorway', 'trunk'), axis, width(4, 0.7, 8, 1.7, 12, 3.4, 18, 18), { minzoom: 4 }),
-      line('regions', 'boundary', landBorder(4), '#b3bac3', 0.8, { minzoom: 3 }, [3, 2]),
-      line('pays', 'boundary', landBorder(2), border, width(0, 0.7, 6, 1.4, 12, 2.2)),
+      toggled(line('regions', 'boundary', landBorder(4), '#b3bac3', 0.8, { minzoom: 3 }, [3, 2])),
+      toggled(line('pays', 'boundary', landBorder(2), border, width(0, 0.7, 6, 1.4, 12, 2.2))),
     ],
   };
 }
@@ -700,14 +727,19 @@ function ensureGameMap() {
   if (!app.map) {
     // Trois temps mesurés une fois par visite : le style chargé, la carte
     // entièrement dessinée, et ce même instant compté depuis l'ouverture de
-    // la page, qui est l'attente réelle du joueur.
+    // la page, qui est l'attente réelle du joueur. Ce troisième temps ne vaut
+    // que pour un joueur reconnu : après la page de connexion, il compterait
+    // le choix du pseudo.
     const styleLoaded = rum.chrono('carte_style');
     const mapDrawn = rum.chrono('carte_prete');
-    const sinceOpening = rum.chrono('ouverture_carte', 0);
+    const sinceOpening = cameViaWelcome ? null : rum.chrono('ouverture_carte', 0);
     app.map = makeMap('map', gameStyle());
-    app.map.once('idle', () => {
+    // "load" est le premier dessin complet. "idle" arrive environ 300 ms plus
+    // tard, le temps que MapLibre réserve à des fondus que cette carte sans
+    // étiquettes n'a pas : le hublot restait vide tout ce temps.
+    app.map.once('load', () => {
       mapDrawn();
-      sinceOpening();
+      sinceOpening?.();
       // Le hublot de la page d'accueil montre la carte à partir d'ici : avant,
       // il ne verrait qu'un fond uni.
       $('game').classList.add('drawn');
@@ -1978,6 +2010,10 @@ function showWelcome() {
   // Avec des boutons de connexion au-dessus, le champ du pseudo ne prend pas
   // la main : sur un téléphone, la page sauterait par-dessus les règles.
   if (!canSignIn) $('pseudoInput').focus({ preventScroll: true });
+  // La carte se prépare au premier geste du visiteur sur ce champ. Les
+  // écouteurs viennent après la prise de main automatique, qui n'en est pas un.
+  cameViaWelcome = true;
+  for (const type of ['focus', 'input']) $('pseudoInput').addEventListener(type, prepareMapForVisitor, { once: true });
 }
 
 // Numéro de la dernière entrée demandée dans la partie. Une réponse du
@@ -2020,9 +2056,8 @@ function startDrift() {
   // mouvement : la boucle tournerait alors à vide, sans jamais s'arrêter.
   if (!airlockOpen || drifting || reducedMotion()) return;
   drifting = true;
-  // Pas avant le premier dessin complet : les mesures carte_prete et
-  // ouverture_carte s'arrêtent sur le premier repos de la carte, et une
-  // carte qui tourne ne se repose pas.
+  // Pas avant que la carte ait tout chargé : hublot_pret s'arrête sur un
+  // dessin complet, et une carte qui glisse charge sans cesse des tuiles.
   if (app.map.loaded()) driftStep();
   else app.map.once('idle', driftStep);
 }
@@ -2045,12 +2080,29 @@ function alignPorthole() {
   style.setProperty('--hole-r', `${hole.width / 2}px`);
 }
 
+// Appelle run au premier dessin où la carte montre tout ce qu'elle doit
+// montrer. "idle" ne convient pas : il arrive environ 300 ms après, et jamais
+// si une animation démarre entre-temps.
+function whenDrawn(run) {
+  const check = () => {
+    if (!app.map.loaded()) return;
+    app.map.off('render', check);
+    run();
+  };
+  app.map.on('render', check);
+}
+
 // La carte du jeu derrière le hublot : vue du monde, sans punaise. Elle se
-// charge ici, avant que le chrono du premier lieu ne compte.
+// charge ici, avant que le chrono du premier lieu ne compte. hublot_pret
+// mesure, une fois par visite, l'attente du joueur devant le hublot : du sas
+// affiché à la carte dessinée dedans.
+let portholeTimed = false;
 function showAirlockMap() {
   airlockOpen = true;
   $('game').classList.remove('finished');
   alignPorthole();
+  const inPorthole = portholeTimed ? null : rum.chrono('hublot_pret');
+  portholeTimed = true;
   ensureGameMap();
   onMap(() => {
     if (!airlockOpen) return;
@@ -2060,6 +2112,8 @@ function showAirlockMap() {
     drawPairs([]);
     setBorders(true);
     resetView(app.map);
+    // Avant startDrift : une carte qui tourne ne se repose plus.
+    if (inPorthole) whenDrawn(inPorthole);
     startDrift();
   });
 }

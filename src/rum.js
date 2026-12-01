@@ -14,7 +14,7 @@ export const RUM_MAX_EVENTS = 80;
 
 const SESSION = /^[a-z0-9]{8,16}$/;
 const VITALS = new Set(['ttfb', 'fcp', 'lcp', 'cls', 'inp', 'chargement']);
-const TIMINGS = new Set(['carte_style', 'carte_prete', 'ouverture_carte', 'lieu_pret', 'revelation_prete', 'carte_a_jour']);
+const TIMINGS = new Set(['carte_style', 'carte_prete', 'ouverture_carte', 'hublot_pret', 'lieu_pret', 'revelation_prete', 'carte_a_jour']);
 // "connexion" est la page où l'on se connecte, "accueil" le sas qui reçoit un
 // joueur connu. Jusqu'à la 0.3.1, "accueil" désignait la page de connexion
 // et "depart" la page d'accueil : "depart" reste accepté pour les pages

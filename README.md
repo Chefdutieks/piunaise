@@ -247,7 +247,7 @@ La page mesure ce que le serveur ne voit pas, puis l'envoie par lots à `/api/ru
 | `rum_session` | Début d'une visite : joueur, appareil, navigateur, taille d'écran, type de réseau |
 | `rum_vital` | Indicateur du navigateur : `ttfb`, `fcp`, `lcp`, `cls`, `inp`, `chargement` |
 | `rum_api` | Durée et statut d'un appel au serveur, vus de la page. Le statut 0 veut dire aucune réponse |
-| `rum_temps` | Temps du jeu : `carte_style`, `carte_prete`, `ouverture_carte`, `lieu_pret`, `revelation_prete`, et `carte_a_jour`, le pire délai d'un lieu entre un geste du joueur et la carte entièrement redessinée |
+| `rum_temps` | Temps du jeu : `carte_style`, `carte_prete` (de la création de la carte à son premier dessin complet), `ouverture_carte` (le même instant compté depuis l'ouverture de la page, sauf après la page de connexion), `hublot_pret` (de la page d'accueil affichée à la carte dessinée dans le hublot : l'attente que voit le joueur), `lieu_pret`, `revelation_prete`, et `carte_a_jour`, le pire délai d'un lieu entre un geste du joueur et la carte entièrement redessinée |
 | `rum_vue` | Temps passé sur un écran, onglet au premier plan |
 | `rum_tache` | Blocages de la page de plus de 50 ms |
 

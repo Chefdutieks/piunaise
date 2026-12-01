@@ -58,9 +58,10 @@ test('la carte dessine les deux fichiers, et le serveur les sert avec une durée
   assert.match(read('server.js'), /prefix: '\/monde\/'.*max-age=86400/);
 });
 
-// Le chargement anticipé ne doit rien coûter à un visiteur qui n'est pas
-// encore joueur : il part de l'entrée dans la partie, pas de la page de
-// connexion.
+// Le chargement anticipé ne doit rien coûter à un visiteur qui lit la page de
+// connexion et repart : il part de l'entrée dans la partie pour un joueur
+// reconnu, et du premier geste sur le champ du pseudo pour un visiteur
+// (test/first-map.test.js).
 test('les premières tuiles et les deux fichiers sont demandés dès que le joueur est reconnu', () => {
   const app = read('public', 'app.js');
   const start = app.indexOf('async function enterDaily(');

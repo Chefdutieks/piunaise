@@ -4,6 +4,22 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
+## [0.5.2] - 2026-12-01
+
+### Corrigé
+
+- Le hublot de la page d'accueil montre la carte dès son premier dessin complet. Il attendait le repos de la carte, que MapLibre retient environ 300 ms après le dernier chargement : la carte était prête et restait cachée. Mesuré sur un ordinateur, en local : 328 ms avant, 86 ms après.
+- Les deux couches de frontière déclarent leur visibilité dans le style. Sans cela, leur premier affichage rechargeait toutes les tuiles déjà dessinées.
+
+### Modifié
+
+- La carte se prépare pendant qu'un visiteur choisit son pseudo, cachée, au lieu d'être créée après son inscription. La page d'accueil la trouve déjà dessinée : 17 ms d'attente devant le hublot, mesurés en local. Rien ne part tant que le visiteur n'a pas touché au champ du pseudo.
+- Les mesures `carte_prete` et `ouverture_carte` s'arrêtent au premier dessin complet, et non plus au repos de la carte. Elles baissent d'environ 250 ms d'une version à l'autre sans que le chargement ait changé. `ouverture_carte` n'est plus relevée après la page de connexion, où elle comptait le temps passé à choisir un pseudo.
+
+### Ajouté
+
+- La mesure `hublot_pret` : le temps entre l'affichage de la page d'accueil et la carte dessinée dans le hublot, une fois par visite.
+
 ## [0.5.1] - 2026-12-01
 
 ### Modifié
