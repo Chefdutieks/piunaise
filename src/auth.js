@@ -4,6 +4,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { config } from './config.js';
 import { db, now, tx } from './db.js';
+import { decoded } from './request.js';
 
 const SESSION_DAYS = 365;
 const SESSION_COOKIE = 'sid';
@@ -27,7 +28,9 @@ export function parseCookies(req) {
   const out = {};
   for (const part of (req.headers.cookie || '').split(';')) {
     const eq = part.indexOf('=');
-    if (eq > 0) out[part.slice(0, eq).trim()] = decodeURIComponent(part.slice(eq + 1).trim());
+    // Un cookie mal encodé est ignoré : il faisait échouer toute la requête.
+    const value = eq > 0 ? decoded(part.slice(eq + 1).trim()) : null;
+    if (value !== null) out[part.slice(0, eq).trim()] = value;
   }
   return out;
 }

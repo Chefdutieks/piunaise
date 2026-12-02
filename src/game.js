@@ -32,8 +32,11 @@ const multiplierOf = (pin) => (pin.bonus ? BONUS_MULTIPLIER : 1);
 // Une partie d'essai se range dans les mêmes tables qu'une daily, sous une
 // clé "essai-<joueur>-<horodatage>" à la place de la date. Elle ne compte
 // ni au classement ni dans les séries, qui ne lisent que de vraies dates.
-const PRACTICE_KEY = /^essai-(\d+)-\d+$/;
+// Les longueurs sont bornées : la clé est recopiée dans quatre tables.
+const PRACTICE_KEY = /^essai-(\d{1,12})-\d{10,16}$/;
 const isPractice = (key) => PRACTICE_KEY.test(key);
+// Vrai si la clé a la forme d'une partie d'essai de ce joueur. Ne dit pas
+// qu'elle existe : voir practiceOf.
 export const ownsPractice = (key, userId) => PRACTICE_KEY.exec(key)?.[1] === String(userId);
 
 // ---- Dates ---------------------------------------------------------------
@@ -440,7 +443,7 @@ export async function getState(userId, date, { open = true } = {}) {
 // Enregistre une réponse. Un seul essai par pin, dans l'ordre.
 // Renvoie true si la partie vient de se terminer.
 export async function submitGuess(userId, date, idx, lat, lng) {
-  const practice = ownsPractice(date, userId);
+  const practice = await practiceOf(date, userId);
   if (date !== todayStr() && !practice) throw new GameError('La daily a changé. Recharge la page.', 409);
   if (!Number.isInteger(idx)) throw new GameError('Pin invalide.');
   // lat et lng absents : le temps s'est écoulé sans punaise posée.
@@ -454,8 +457,11 @@ export async function submitGuess(userId, date, idx, lat, lng) {
     const played = (await guessesStmt.all(userId, date)).length;
     if (idx !== played || idx >= pins.length) throw new GameError('Ce pin est déjà joué ou pas encore ouvert.', 409);
     const pin = pins[idx];
-    const shownAt = (await shownStmt.get(userId, date, idx))?.shown_at ?? Date.now();
-    const elapsed = Math.max(0, (Date.now() - shownAt) / 1000);
+    // Le chrono part quand le serveur montre le lieu. Une réponse à un lieu
+    // jamais montré comptait zéro seconde : le score plein sans avoir joué.
+    const shown = await shownStmt.get(userId, date, idx);
+    if (!shown) throw new GameError('Ce lieu n\'est pas encore ouvert.', 409);
+    const elapsed = Math.max(0, (Date.now() - shown.shown_at) / 1000);
     const seconds = Math.min(SPEED.limitSeconds, elapsed);
     // Une réponse sans punaise, ou arrivée bien après la fin du temps, vaut
     // zéro. Le navigateur envoie la punaise posée dès que le temps s'arrête :
@@ -484,6 +490,16 @@ export async function startPractice(userId) {
   const key = `essai-${userId}-${Date.now()}`;
   await ensureDaily(key);
   return key;
+}
+
+const dailyExistsStmt = db.prepare('SELECT 1 AS ok FROM dailies WHERE date = ?');
+
+// Vrai si cette clé est une partie d'essai du joueur que startPractice a
+// créée. La forme seule ne suffit pas : lire ou jouer une partie la crée au
+// besoin, et n'importe quelle clé bien formée ouvrait donc une partie neuve,
+// sans passer par la limite de /api/practice.
+export async function practiceOf(key, userId) {
+  return ownsPractice(key, userId) && Boolean(await dailyExistsStmt.get(key));
 }
 
 const oldPracticeStmt = db.prepare("SELECT date FROM dailies WHERE date LIKE 'essai-%' AND created_at < ?");

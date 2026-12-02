@@ -122,7 +122,11 @@ test('les tuiles déjà en cache sont allégées une fois, au démarrage', async
   assert.deepEqual(readFileSync(lean), leanBefore);
   assert.equal(readFileSync(ocean).length, 0);
   assert.ok(existsSync(join(dataDir, 'tiles', '.allegees')));
-  assert.ok(first.bytes < gzipSync(Buffer.concat([place, water, boundary])).length + leanBefore.length);
+  assert.ok(readFileSync(full).length < gzipSync(Buffer.concat([place, water, boundary])).length, 'la tuile allégée pèse moins que l\'originale');
+  // La taille du cache compte la place prise sur le disque : un bloc au moins
+  // par fichier, tuile vide comprise.
+  assert.equal(first.bytes % 4096, 0);
+  assert.ok(first.bytes >= 3 * 4096, 'la tuile vide de pleine mer compte pour un bloc');
 
   // Le témoin est là : le démarrage suivant ne relit pas tout le cache.
   assert.equal((await initTileCache()).rewritten, 0);

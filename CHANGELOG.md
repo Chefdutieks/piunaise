@@ -4,6 +4,16 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
+## [0.5.3] - 2026-12-02
+
+### Corrigé
+
+- Une requête vers `//` arrêtait le serveur : l'adresse était lue hors de toute protection. Elle reçoit maintenant une réponse 400, comme une adresse ou un cookie mal encodés, qui donnaient une erreur 500.
+- Une réponse envoyée pour un lieu que le serveur n'avait pas encore montré était comptée en zéro seconde, donc au score plein. Elle est refusée.
+- Une clé de partie d'essai inventée ouvrait une partie neuve, sans passer par la limite de 40 parties par heure. Seule une clé créée par le serveur est acceptée, et sa longueur est bornée. Les parties d'essai de plus de deux jours sont retirées chaque heure, et plus seulement au démarrage.
+- Les limites de débit prenaient pour clé le début de `X-Forwarded-For`, que le visiteur remplit lui-même. Elles lisent `CF-Connecting-IP`, écrit par Cloudflare.
+- Le relais de tuiles n'avait aucun frein. Un visiteur peut faire télécharger 180 tuiles par minute chez le fournisseur, 6 téléchargements au plus partent de front, et 60 demandes peuvent attendre. Une tuile déjà sur le disque n'est pas comptée. Le plafond du cache compte la place prise sur le disque, un bloc au moins par fichier : des tuiles vides ne peuvent plus le contourner.
+
 ## [0.5.2] - 2026-12-01
 
 ### Corrigé

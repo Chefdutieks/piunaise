@@ -19,7 +19,8 @@ import { scheduleBackups } from './src/backup.js';
 import { config, enabledProviders, ROOT } from './src/config.js';
 import { authUrl, profileFromCallback, providerLabel, providerList } from './src/providers.js';
 import { db, seedCatalog } from './src/db.js';
-import { ensureDaily, GameError, getState, ownsPractice, purgeOldPractice, startPractice, submitGuess, todayStr } from './src/game.js';
+import { ensureDaily, GameError, getState, practiceOf, purgeOldPractice, startPractice, submitGuess, todayStr } from './src/game.js';
+import { clientIp as readClientIp, decoded, pathOf } from './src/request.js';
 import { invalidateLeaderboard, leaderboard } from './src/leaderboard.js';
 import { rumLines } from './src/rum.js';
 import { statsFor } from './src/stats.js';
@@ -120,10 +121,11 @@ function sameOrigin(req) {
   }
 }
 
-function clientIp(req) {
-  const forwarded = config.trustProxy ? String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() : '';
-  return forwarded || req.socket.remoteAddress || 'inconnu';
-}
+const clientIp = (req) => readClientIp(req, config.trustProxy);
+
+// Tuiles qu'un même visiteur peut faire télécharger chez le fournisseur en
+// une minute. Un dévoilement en demande une dizaine au plus.
+const TILE_FETCHES_PER_MINUTE = 180;
 
 const buckets = new Map();
 function rateLimit(key, max, windowMs) {
@@ -159,7 +161,9 @@ function requireAdmin(ctx) {
 // Trouve le fichier servi à une adresse, sans jamais sortir de son dossier.
 async function resolveStatic(pathname) {
   const root = STATIC_ROOTS.find((r) => pathname.startsWith(r.prefix));
-  const file = normalize(join(root.dir, decodeURIComponent(pathname.slice(root.prefix.length))));
+  const wanted = decoded(pathname.slice(root.prefix.length));
+  if (wanted === null) throw new HttpError(400, 'Adresse invalide.');
+  const file = normalize(join(root.dir, wanted));
   if (file !== root.dir && !file.startsWith(root.dir + sep)) throw new HttpError(404, 'Introuvable.');
   let info;
   try {
@@ -220,7 +224,9 @@ async function serveStatic(req, res, pathname) {
     res.end();
     return;
   }
-  createReadStream(file).pipe(res);
+  // Un fichier retiré entre la lecture de sa taille et son envoi : la réponse
+  // est coupée, le serveur continue.
+  createReadStream(file).on('error', () => res.destroy()).pipe(res);
 }
 
 // ---- Routes --------------------------------------------------------------
@@ -389,7 +395,7 @@ const routes = [
     const user = requireUser(ctx);
     // ?partie=<clé> rouvre une partie d'essai du joueur, sinon la daily du jour.
     const key = ctx.url.searchParams.get('partie');
-    const date = key && ownsPractice(key, user.id) ? key : todayStr();
+    const date = key && await practiceOf(key, user.id) ? key : todayStr();
     // ?apercu=1 : où en est le joueur, sans rien dévoiler. Aucun chrono ne
     // démarre. C'est ce que lit la page d'accueil.
     if (ctx.url.searchParams.has('apercu')) {
@@ -529,7 +535,10 @@ const routes = [
   }],
 
   ['GET', /^\/tiles\/(\d+)\/(\d+)\/(\d+)\.pbf$/, async (ctx, z, x, y) => {
-    const tile = await getTile(Number(z), Number(x), Number(y));
+    // Une tuile déjà sur le disque ne coûte rien. Chaque tuile à aller
+    // chercher chez le fournisseur compte : sans limite, un script faisait du
+    // NUC un relais ouvert, jusqu'à le faire bloquer par le fournisseur.
+    const tile = await getTile(Number(z), Number(x), Number(y), () => rateLimit(`tuile:${clientIp(ctx.req)}`, TILE_FETCHES_PER_MINUTE, 60e3));
     const cacheState = { 'Cache-Control': TILE_HEADERS['Cache-Control'], 'X-Tile-Cache': tile.cached ? 'hit' : 'miss' };
     // Tuile vide (pleine mer à fort zoom) : 204, que la carte dessine sans rien.
     if (tile.buffer.length === 0) {
@@ -579,7 +588,13 @@ const server = createServer((req, res) => {
   const started = performance.now();
   // Le chemin seul, sans ses paramètres : l'adresse de retour d'une connexion
   // porte un code à usage unique, qui n'a rien à faire dans un journal.
-  const path = new URL(req.url, 'http://local').pathname;
+  const path = pathOf(req.url);
+  // Adresse illisible, comme "//" : refusée ici. Cette fonction n'est pas
+  // protégée par le catch de handle(), une erreur y arrêtait le processus.
+  if (path === null) {
+    sendJson(res, 400, { error: 'Adresse invalide.' });
+    return;
+  }
   res.on('finish', () => {
     if (isQuiet(path) && res.statusCode < 400 && config.logLevel !== 'debug') return;
     logLine('http', {
@@ -614,6 +629,7 @@ await purgeOldPractice();
 await purgeExpiredSessions();
 // Une purge ratée (base injoignable un instant) se retente à l'heure suivante.
 setInterval(() => {
+  purgeOldPractice().catch((err) => console.error(`purge des parties d'essai impossible : ${err.message}`));
   purgeExpiredSessions().catch((err) => console.error(`purge des sessions impossible : ${err.message}`));
   purgeOldEvents().catch((err) => console.error(`purge du suivi impossible : ${err.message}`));
 }, 3600e3).unref();
@@ -628,7 +644,9 @@ initTileCache()
   })
   .then((fetched) => {
     if (fetched) console.log(`cache de tuiles : ${fetched} tuiles de la vue du monde préchargées`);
-  });
+  })
+  // Sans cela, un cache illisible au démarrage arrêtait le processus.
+  .catch((err) => console.error('cache de tuiles : préparation interrompue,', err.message));
 
 server.listen(config.port, config.host, () => {
   console.log(`Piùnaise ${config.version} écoute sur http://${config.host}:${config.port} (adresse publique ${config.publicUrl})`);

@@ -24,7 +24,9 @@ services:
       HOST: 0.0.0.0
       PORT: "4173"
       DATA_DIR: /app/data
-      # Le tunnel transmet l'adresse du joueur dans X-Forwarded-For.
+      # Le tunnel transmet l'adresse du joueur dans CF-Connecting-IP, écrit par
+      # Cloudflare. Le jeu ne lit pas le début de X-Forwarded-For, que le
+      # joueur peut remplir lui-même.
       TRUST_PROXY: "1"
       # La connexion simulée ne doit jamais sortir du poste de développement.
       DEV_LOGIN: "0"

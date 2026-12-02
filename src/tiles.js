@@ -115,6 +115,34 @@ let templateAt = 0;
 // Demandes en cours, pour ne pas télécharger deux fois la même tuile.
 const inFlight = new Map();
 
+// Place prise sur le disque : un fichier occupe au moins un bloc, même vide.
+// Compter les octets seuls laissait des millions de tuiles vides (pleine mer)
+// remplir le disque sans jamais toucher le plafond du cache.
+const DISK_BLOCK = 4096;
+const diskCost = (bytes) => Math.max(1, Math.ceil(bytes / DISK_BLOCK)) * DISK_BLOCK;
+
+// Téléchargements menés de front chez le fournisseur, et demandes qui
+// peuvent attendre leur tour. Au-delà, la tuile est refusée : le serveur ne
+// sert pas de relais à qui lui demande toute la planète.
+const MAX_DOWNLOADS = 6;
+const MAX_WAITING = 60;
+let downloading = 0;
+const waiting = [];
+
+async function withSlot(task) {
+  if (downloading >= MAX_DOWNLOADS) {
+    if (waiting.length >= MAX_WAITING) throw Object.assign(new Error('Trop de tuiles demandées à la fois.'), { status: 503 });
+    await new Promise((resolve) => { waiting.push(resolve); });
+  }
+  downloading += 1;
+  try {
+    return await task();
+  } finally {
+    downloading -= 1;
+    waiting.shift()?.();
+  }
+}
+
 async function folderSize(dir) {
   let total = 0;
   let entries = [];
@@ -125,7 +153,9 @@ async function folderSize(dir) {
   }
   for (const entry of entries) {
     const path = join(dir, entry.name);
-    total += entry.isDirectory() ? await folderSize(path) : (await stat(path)).size;
+    // Un fichier renommé pendant la lecture (écriture d'une tuile en cours)
+    // ne compte pas, et n'interrompt pas le calcul.
+    total += entry.isDirectory() ? await folderSize(path) : await stat(path).then((info) => diskCost(info.size), () => 0);
   }
   return total;
 }
@@ -228,14 +258,16 @@ async function download(z, x, y) {
 
 async function store(path, buffer) {
   // Cache plein : la tuile est servie mais pas gardée.
-  if (cachedBytes + buffer.length > config.tiles.cacheMaxBytes) return;
+  if (cachedBytes + diskCost(buffer.length) > config.tiles.cacheMaxBytes) return;
   await mkdir(dirname(path), { recursive: true });
   await writeAtomic(path, buffer);
-  cachedBytes += buffer.length;
+  cachedBytes += diskCost(buffer.length);
 }
 
 // Renvoie { buffer, cached } ou lève une erreur avec un champ status.
-export async function getTile(z, x, y) {
+// beforeFetch est appelée quand la tuile n'est pas sur le disque, avant de la
+// demander au fournisseur : l'appelant y pose sa limite, et lève pour refuser.
+export async function getTile(z, x, y, beforeFetch = null) {
   const valid = Number.isInteger(z) && Number.isInteger(x) && Number.isInteger(y)
     && z >= 0 && z <= MAX_TILE_ZOOM && x >= 0 && y >= 0 && x < 2 ** z && y < 2 ** z;
   if (!valid) throw Object.assign(new Error('Tuile invalide.'), { status: 400 });
@@ -248,9 +280,10 @@ export async function getTile(z, x, y) {
     // Absente du cache, ou illisible : on la télécharge.
   }
 
+  beforeFetch?.();
   const key = `${z}/${x}/${y}`;
   if (!inFlight.has(key)) {
-    const task = download(z, x, y)
+    const task = withSlot(() => download(z, x, y))
       .then(async (buffer) => {
         await store(path, buffer).catch((err) => console.error('cache de tuiles :', err.message));
         return buffer;
@@ -261,7 +294,8 @@ export async function getTile(z, x, y) {
   try {
     return { buffer: await inFlight.get(key), cached: false };
   } catch (err) {
-    throw Object.assign(new Error(err.message), { status: 502 });
+    // 503 quand la file est pleine, 502 quand le fournisseur a échoué.
+    throw Object.assign(new Error(err.message), { status: err.status ?? 502 });
   }
 }
 
