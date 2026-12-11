@@ -17,6 +17,10 @@ const app = {
   attribution: '',
   adminStyleUrl: null,
   daily: null,
+  // Mode de la partie affichée : classique, ou plongee. startMode est celui
+  // que montre la page d'accueil.
+  mode: 'classique',
+  startMode: 'classique',
   phase: 'idle',        // idle | guess | reveal | finished
   busy: false,
   map: null,
@@ -126,6 +130,9 @@ function fmtDuration(seconds) {
 const fmtPoints = (points) => `${number.format(points)} ${points > 1 ? 'pts' : 'pt'}`;
 
 const fmtDate = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+// Vrai pendant une partie de Plongée.
+const diving = () => app.daily?.mode === 'plongee';
 
 // ---- Paliers ---------------------------------------------------------------
 
@@ -907,8 +914,11 @@ function speedFactor(seconds) {
 
 // La barre montre le temps qui reste : pleine au départ, vide à la limite.
 // Les cinq dernières secondes passent en gras.
+// Durée du chrono : par lieu en Classique, pour toute la descente en Plongée.
+const limitOf = () => (diving() ? app.daily.limitSeconds : app.daily.speed.limitSeconds);
+
 function paintGauge(seconds) {
-  const { limitSeconds } = app.daily.speed;
+  const limitSeconds = limitOf();
   const left = Math.max(0, limitSeconds - seconds);
   $('speedBar').style.width = `${(left / limitSeconds) * 100}%`;
   $('speedLabel').classList.toggle('late', left <= 5);
@@ -917,6 +927,10 @@ function paintGauge(seconds) {
 
 function paintSpeed(seconds) {
   const left = paintGauge(seconds);
+  if (diving()) {
+    $('speedLabel').textContent = `Chrono de la plongée, reste ${Math.ceil(left)} s`;
+    return;
+  }
   $('speedLabel').textContent = `Vitesse ${Math.round(speedFactor(seconds) * 100)} %, reste ${Math.ceil(left)} s`;
 }
 
@@ -935,7 +949,7 @@ function startSpeedGauge(elapsed) {
   const tick = () => {
     const seconds = (performance.now() - start) / 1000;
     paintSpeed(seconds);
-    if (seconds < app.daily.speed.limitSeconds) return true;
+    if (seconds < limitOf()) return true;
     stopSpeedGauge();
     submitGuess({ timeUp: true });
     return false;
@@ -947,6 +961,22 @@ const PRECISION_NOTE = {
   pays: 'Vise à la ville près.',
   ville: 'Vise à la rue près. Zoome au maximum.',
 };
+
+// Cadre d'un étage de Plongée : la carte s'y resserre, puis ne peut plus
+// en sortir ni dézoomer au-delà. Sans cadre, la carte redevient libre.
+let frameStage = 0;
+function setFrame(frame) {
+  const stage = ++frameStage;
+  app.map.setMaxBounds(null);
+  app.map.setMinZoom(0);
+  if (!frame) return;
+  app.map.fitBounds(frame, { padding: 8, duration: reducedMotion() ? 0 : 700 });
+  app.map.once('moveend', () => {
+    if (stage !== frameStage) return;
+    app.map.setMinZoom(app.map.getZoom());
+    app.map.setMaxBounds(app.map.getBounds());
+  });
+}
 
 function renderPrompt() {
   const { daily } = app;
@@ -961,7 +991,8 @@ function renderPrompt() {
     // Un bonus se joue sur une carte sans aucune frontière.
     setBorders(!pin.bonus);
     app.map.cooperativeGestures.disable();
-    resetView(app.map);
+    setFrame(pin.frame ?? null);
+    if (!pin.frame) resetView(app.map);
   });
   timeMap('lieu_pret');
   setLegend({ borders: !pin.bonus, zone: false });
@@ -969,14 +1000,18 @@ function renderPrompt() {
   $('placeInfo').hidden = true;
   startSpeedGauge(pin.elapsedSeconds ?? 0);
 
-  $('sign').classList.toggle('bonus', pin.bonus);
-  $('counter').textContent = pin.bonus
-    ? `Bonus ${pin.idx - daily.mainCount + 1} sur ${daily.total - daily.mainCount}, sans frontières, compte double`
-    : `Lieu ${pin.idx + 1} sur ${daily.mainCount}`;
+  $('sign').classList.toggle('bonus', Boolean(pin.bonus));
+  $('counter').textContent = diving()
+    ? `Étage ${pin.idx + 1} sur ${daily.total}${pin.multiplier > 1 ? `, compte ×${pin.multiplier}` : ''}`
+    : pin.bonus
+      ? `Bonus ${pin.idx - daily.mainCount + 1} sur ${daily.total - daily.mainCount}, sans frontières, compte double`
+      : `Lieu ${pin.idx + 1} sur ${daily.mainCount}`;
   $('category').textContent = pin.categoryLabel;
   $('placeTitle').textContent = pin.title;
   $('placeSub').textContent = pin.subtitle || '';
-  const hint = [pin.hint, PRECISION_NOTE[pin.precision]].filter(Boolean).join(' ');
+  const hint = diving()
+    ? `La plongée continue à partir de ${daily.passPoints} points sur 100.`
+    : [pin.hint, PRECISION_NOTE[pin.precision]].filter(Boolean).join(' ');
   $('placeHint').textContent = hint;
   $('placeHint').hidden = !hint;
   renderDots();
@@ -1042,6 +1077,7 @@ function renderReveal(item) {
   stopSpeedGauge();
   paintGauge(item.seconds);
   $('speedLabel').textContent = item.missed ? 'Temps écoulé, aucune punaise posée'
+    : diving() ? `Chrono arrêté, reste ${Math.ceil(limitOf() - item.seconds)} s`
     : item.speedPct == null ? ''
       : slow ? `Vitesse ${item.speedPct} %, réponse en ${fmtDuration(item.seconds)}`
         : `Score plein, réponse en ${fmtDuration(item.seconds)}`;
@@ -1067,12 +1103,13 @@ function renderReveal(item) {
   const gap = item.missed ? 'aucune punaise posée'
     : hasOutline(item) && item.bullseye ? 'dans la zone'
       : `à ${fmtDist(gapKm(item))}${item.edge ? ' du bord' : ''}`;
+  const stopped = diving() && !item.passed ? ', la plongée s\'arrête' : '';
   const outcome = h('span', { class: 'outcome veiled' },
     h('strong', { text: verdictOf(item) }),
-    h('small', { text: `${gap}${slow ? `, vitesse ${item.speedPct} %` : ''}` }));
+    h('small', { text: `${gap}${slow ? `, vitesse ${item.speedPct} %` : ''}${stopped}` }));
   $('status').className = 'status result';
   $('status').replaceChildren(h('span', { class: 'tally' }, score, times), outcome);
-  $('primary').textContent = daily.finished ? 'Voir le résultat' : 'Suivant';
+  $('primary').textContent = daily.finished ? 'Voir le résultat' : diving() ? 'Étage suivant' : 'Suivant';
   $('primary').disabled = true;
   setLegend({ borders: true, zone: false });
   renderDots({ pending: item.idx });
@@ -1083,7 +1120,10 @@ function renderReveal(item) {
   const countStart = arrival + REVEAL.count;
   const countEnd = countStart + countMs(base);
   const doubleStart = countEnd + REVEAL.double;
-  const end = item.bonus ? doubleStart + REVEAL.doubleMs : countEnd;
+  // Un lieu qui compte plusieurs fois (bonus, étage de Plongée) multiplie
+  // ses points après le compte simple.
+  const multiplied = item.multiplier > 1;
+  const end = multiplied ? doubleStart + REVEAL.doubleMs : countEnd;
 
   // Ce que la carte porte pour ce lieu. Chaque geste vérifie que la carte
   // existe et que le joueur n'est pas déjà passé au lieu suivant.
@@ -1144,7 +1184,7 @@ function renderReveal(item) {
           $('running').textContent = fmtPoints(before + Math.round(base * progress));
         },
       },
-      ...(item.bonus ? [{
+      ...(multiplied ? [{
         from: doubleStart,
         ms: REVEAL.doubleMs,
         paint(progress) {
@@ -1171,10 +1211,10 @@ function renderReveal(item) {
           score.classList.add(`s${tierOf(item)}`);
           if (!final) score.classList.add('pop');
           outcome.classList.remove('veiled');
-          if (!item.bonus) renderDots({ pop: final ? -1 : item.idx });
+          if (!multiplied) renderDots({ pop: final ? -1 : item.idx });
         },
       },
-      ...(item.bonus ? [
+      ...(multiplied ? [
         {
           at: doubleStart,
           run(final) {
@@ -1203,6 +1243,7 @@ function renderReveal(item) {
 // timeUp : le temps est écoulé. La réponse part avec la punaise posée, ou
 // sans position si le joueur n'en a pas posé.
 async function submitGuess({ timeUp = false } = {}) {
+  const path = diving() ? '/api/plongee' : '/api/guess';
   if (app.busy || app.phase !== 'guess' || (!app.draft && !timeUp)) return;
   app.busy = true;
   stopSpeedGauge();
@@ -1212,7 +1253,7 @@ async function submitGuess({ timeUp = false } = {}) {
   // wrap() ramène la longitude entre -180 et 180 si la carte a été déroulée.
   const pos = app.draft ? app.draft.getLngLat().wrap() : null;
   try {
-    app.daily = await api('/api/guess', {
+    app.daily = await api(path, {
       method: 'POST',
       body: { date: app.daily.date, idx: app.daily.done.length, ...(pos ? { lat: pos.lat, lng: pos.lng } : {}) },
     });
@@ -1257,22 +1298,31 @@ function renderFinished() {
   $('hero').hidden = false;
   $('recap').hidden = false;
 
+  const dive = diving();
   $('heroLabel').textContent = daily.practice
     ? 'Partie d\'essai, hors classement'
-    : `Piùnaise n°${daily.number}, ${fmtDate(daily.date)}`;
+    : dive ? `Plongée n°${daily.number}, ${fmtDate(daily.date)}` : `Piùnaise n°${daily.number}, ${fmtDate(daily.date)}`;
   $('heroScore').textContent = number.format(daily.score);
   $('heroMax').textContent = ` / ${number.format(daily.maxScore)}`;
-  $('heroMeta').textContent = `Terminée en ${fmtDuration(daily.seconds)}`;
+  const meta = dive
+    ? `${plural(daily.depth, 'étage', 'étages')} sur ${daily.total} en ${fmtDuration(daily.elapsedSeconds)}`
+    : `Terminée en ${fmtDuration(daily.seconds)}`;
+  $('heroMeta').textContent = meta;
   // Une partie d'essai ne se partage pas et n'a pas de rang.
   $('shareBtn').hidden = daily.practice;
   $('heroBoard').hidden = daily.practice;
   $('backBtn').hidden = !daily.practice;
+  // Plongée n'a ni stats par thème ni partie d'essai. Chaque mode mène à l'autre.
+  $('heroStats').hidden = dive;
+  $('replayBtn').hidden = dive;
+  $('otherModeBtn').hidden = daily.practice;
+  $('otherModeBtn').textContent = dive ? 'Revenir à la partie Classique' : 'Jouer la Plongée';
   // Un invité vient de marquer un score qui ne vit que sur ce navigateur.
   $('heroSignin').hidden = !(app.me.kind === 'guest' && app.providers.length > 0);
   if (!daily.practice) {
-    api('/api/leaderboard?scope=day').then((board) => {
+    api(`/api/leaderboard?scope=${dive ? 'plongee' : 'day'}`).then((board) => {
       const mine = board.rows.find((r) => r.me);
-      if (mine) $('heroMeta').textContent = `Terminée en ${fmtDuration(daily.seconds)}, ${ordinal(mine.rank)} sur ${board.rows.length} aujourd'hui`;
+      if (mine) $('heroMeta').textContent = `${meta}, ${ordinal(mine.rank)} sur ${board.rows.length} aujourd'hui`;
     }).catch(() => {});
   }
 
@@ -1288,6 +1338,7 @@ function renderFinished() {
     h('b', { text: `${i + 1}. ${item.title}` }),
     h('small', { text: [
       item.bonus ? 'Bonus' : null,
+      dive ? item.stage : null,
       item.categoryLabel,
       item.subtitle,
       !item.missed && item.speedPct != null && item.speedPct < 100 ? `vitesse ${item.speedPct} %` : null,
@@ -1300,7 +1351,16 @@ function renderFinished() {
     app.map.resize();
     setBorders(true);
     drawPairs(pairs);
-    resetView(app.map);
+    setFrame(null);
+    // Une plongée tient dans son pays : la carte s'y pose plutôt que sur le monde.
+    if (dive && pairs.length > 0) {
+      const corners = pairs.flatMap((pair) => pair.bounds);
+      const lngs = corners.map(([lng]) => lng);
+      const lats = corners.map(([, lat]) => lat);
+      focusPair([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], 'pays', 0);
+    } else {
+      resetView(app.map);
+    }
     // L'écran de fin défile : la molette et le doigt font défiler la page,
     // et la carte se zoome avec Ctrl + molette ou deux doigts.
     app.map.cooperativeGestures.enable();
@@ -1314,19 +1374,19 @@ function tickCountdown() {
   if (app.phase !== 'finished') return;
   const left = Math.max(0, Math.round((app.nextAt - Date.now()) / 1000));
   if (left === 0) {
-    // Minuit passé : la nouvelle daily prend la place, même en partie
+    // Minuit passé : la nouvelle partie prend la place, même en partie
     // d'essai. Elle attend sur la page d'accueil que le joueur la lance.
-    enterDaily().catch(() => {});
+    enterMode(diving() ? 'plongee' : 'classique').catch(() => {});
     return;
   }
   const part = (n) => String(n).padStart(2, '0');
-  $('countdown').textContent = `Prochaine daily dans ${part(Math.floor(left / 3600))}:${part(Math.floor((left % 3600) / 60))}:${part(left % 60)}`;
+  $('countdown').textContent = `${diving() ? 'Prochaine plongée' : 'Prochaine daily'} dans ${part(Math.floor(left / 3600))}:${part(Math.floor((left % 3600) / 60))}:${part(left % 60)}`;
 }
 
 // Affiche l'état reçu du serveur : la question en cours ou l'écran de fin.
 function showState(state) {
   app.daily = state;
-  $('dailyNumber').textContent = state.practice ? 'essai' : `n°${state.number}`;
+  $('dailyNumber').textContent = state.practice ? 'essai' : state.mode === 'plongee' ? `plongée n°${state.number}` : `n°${state.number}`;
   $('game').classList.remove('finished', 'bare');
   $('hero').hidden = true;
   $('recap').hidden = true;
@@ -1341,6 +1401,10 @@ function showState(state) {
 
 // Recharge la partie en cours : la partie d'essai ouverte, sinon la daily.
 async function loadDaily() {
+  if (app.mode === 'plongee') {
+    showState(await api('/api/plongee'));
+    return;
+  }
   const query = app.practiceKey ? `?partie=${encodeURIComponent(app.practiceKey)}` : '';
   showState(await api(`/api/daily${query}`));
 }
@@ -1351,6 +1415,7 @@ async function openPractice() {
   const state = await api('/api/practice', { method: 'POST', body: {} });
   // Une relecture de l'aperçu encore en route ne doit plus rien afficher.
   dailyEntry += 1;
+  app.mode = 'classique';
   app.practiceKey = state.date;
   show('game');
   showState(state);
@@ -1376,7 +1441,11 @@ const report = (type, data = {}) => api('/api/event', { method: 'POST', body: { 
 async function copyResult() {
   const { daily } = app;
   report('partage');
-  const text = [
+  const text = diving() ? [
+    `Piùnaise Plongée n°${daily.number}, ${daily.score}/${daily.maxScore}`,
+    `${daily.stages.map((_, i) => (daily.done[i] ? SQUARES[tierOf(daily.done[i])] : '⬛')).join('')} ${daily.depth}/${daily.total}`,
+    location.origin,
+  ].join('\n') : [
     `Piùnaise n°${daily.number}, ${daily.score}/${daily.maxScore}`,
     // Les 10 lieux, puis les 3 bonus après un espace.
     [daily.done.slice(0, daily.mainCount), daily.done.slice(daily.mainCount)]
@@ -1410,11 +1479,13 @@ const BOARD_COLUMNS = {
     ['Total', (r) => number.format(r.total), true], ['Parties', (r) => r.games], ['Moyenne', (r) => number.format(r.average)],
     ['Record', (r) => number.format(r.best)], ['Série', (r) => (r.streak ? `${r.streak} j` : '–')],
   ],
+  plongee: [['Score', (r) => number.format(r.score), true], ['Étages', (r) => `${r.depth}/5`], ['Temps', (r) => fmtDuration(r.seconds)]],
 };
 const BOARD_EMPTY = {
   day: 'Personne n\'a encore terminé la daily du jour.',
   week: 'Aucune partie terminée ces 7 derniers jours.',
   all: 'Aucune partie terminée pour l\'instant.',
+  plongee: 'Personne n\'a encore fini la plongée du jour.',
 };
 
 async function loadBoard(scope) {
@@ -2111,6 +2182,7 @@ function showAirlockMap() {
     if (drifting) return;
     drawPairs([]);
     setBorders(true);
+    setFrame(null);
     resetView(app.map);
     // Avant startDrift : une carte qui tourne ne se repose plus.
     if (inPorthole) whenDrawn(inPorthole);
@@ -2118,9 +2190,41 @@ function showAirlockMap() {
   });
 }
 
+// Pastilles du choix de mode, sur la page d'accueil.
+function paintModes() {
+  for (const tab of document.querySelectorAll('.mode[data-mode]')) tab.setAttribute('aria-selected', String(tab.dataset.mode === app.startMode));
+}
+
+// Page d'accueil de Plongée : où en est la descente du jour.
+function renderDiveStart(state) {
+  const begun = state.started;
+  const date = fmtDate(state.date);
+  app.phase = 'idle';
+  paintModes();
+  $('dailyNumber').textContent = '';
+  $('startNumber').textContent = `n°${state.number}`;
+  $('startTitle').textContent = date[0].toUpperCase() + date.slice(1);
+  $('startLead').textContent = begun
+    ? `Tu es à l'étage ${state.done.length + 1} sur ${state.total}, avec ${fmtPoints(state.score)}.`
+    : `Du pays au coin de rue en ${state.total} étages. ${state.limitSeconds} secondes pour toute la descente.`;
+  $('startBtn').textContent = begun ? 'Reprendre la plongée' : 'Plonger';
+  $('startNote').textContent = `Le chrono tourne seulement pendant que tu cherches. Sous ${state.passPoints} points sur 100, la plongée s'arrête.`;
+  $('startPracticeBtn').hidden = true;
+  $('startPracticeNote').hidden = true;
+  $('startBtn').focus({ preventScroll: true });
+  const { players, leader } = state.board;
+  $('startBoard').textContent = players === 0
+    ? 'Personne n\'a encore fini la plongée du jour.'
+    : `${players} ${players > 1 ? 'joueurs ont' : 'joueur a'} fini la plongée du jour. ${leader.pseudo} mène avec ${fmtPoints(leader.score)}.`;
+  showAirlockMap();
+}
+
 // Page d'accueil : où en est la partie du jour, et le bouton qui la lance.
 function renderStart(state) {
   const limit = state.speed.limitSeconds;
+  paintModes();
+  $('startPracticeBtn').hidden = false;
+  $('startPracticeNote').hidden = false;
   const begun = state.done.length > 0 || Boolean(state.running);
   const date = fmtDate(state.date);
   // Sans cela, le compte à rebours d'une partie finie la veille tournerait
@@ -2160,6 +2264,8 @@ async function enterDaily() {
   const entry = dailyEntry;
   renderAccountChip();
   app.practiceKey = null;
+  app.mode = 'classique';
+  app.startMode = 'classique';
   const state = await api('/api/daily?apercu=1');
   // Le joueur a lancé la partie pendant l'appel : sa demande passe devant.
   if (entry !== dailyEntry) return;
@@ -2173,6 +2279,31 @@ async function enterDaily() {
     renderStart(state);
   }
 }
+
+// Entrée dans la Plongée du jour, sur le même principe : l'aperçu d'abord,
+// la page d'accueil tant que la descente n'est pas lancée.
+async function enterDive() {
+  warmMap();
+  dailyEntry += 1;
+  const entry = dailyEntry;
+  renderAccountChip();
+  app.practiceKey = null;
+  app.mode = 'plongee';
+  app.startMode = 'plongee';
+  const state = await api('/api/plongee?apercu=1');
+  if (entry !== dailyEntry) return;
+  if (state.finished) {
+    show('game');
+    showState(state);
+  } else if (state.running) {
+    await showGame();
+  } else {
+    show('start');
+    renderDiveStart(state);
+  }
+}
+
+const enterMode = (mode = app.startMode) => (mode === 'plongee' ? enterDive() : enterDaily());
 
 // Le joueur quitte le sas pour une partie. Le hublot s'ouvre sur toute la
 // page pendant que la carte revient à la vue du monde, puis seulement open()
@@ -2199,7 +2330,7 @@ async function leaveAirlock(open) {
     // Le sas revient, relu sur le serveur si celui-ci répond.
     show('start');
     showAirlockMap();
-    enterDaily().catch(() => {});
+    enterMode().catch(() => {});
   } finally {
     $('start').classList.remove('opening');
     $('game').classList.remove('opening');
@@ -2233,7 +2364,14 @@ async function route() {
 function wire() {
   $('primary').addEventListener('click', onPrimary);
   $('shareBtn').addEventListener('click', copyResult);
-  $('heroBoard').addEventListener('click', () => openBoard());
+  $('heroBoard').addEventListener('click', () => openBoard(diving() ? 'plongee' : undefined));
+  $('otherModeBtn').addEventListener('click', () => enterMode(diving() ? 'classique' : 'plongee').catch((err) => toast(err.message)));
+  for (const tab of document.querySelectorAll('.mode[data-mode]')) {
+    tab.addEventListener('click', () => {
+      if (tab.dataset.mode === app.startMode || leavingAirlock) return;
+      enterMode(tab.dataset.mode).catch((err) => toast(err.message));
+    });
+  }
   $('heroStats').addEventListener('click', () => openBoard('stats'));
   $('replayBtn').addEventListener('click', startPractice);
   $('heroSignin').addEventListener('click', openAccount);
@@ -2303,12 +2441,12 @@ function wire() {
     if (document.hidden) endSequence();
     if (document.hidden || app.busy) return;
     if (!$('start').hidden) {
-      enterDaily().catch(() => {});
+      enterMode().catch(() => {});
       return;
     }
     if ($('game').hidden || !app.daily) return;
     api('/api/me').then((me) => {
-      if (!app.daily.practice && me.today !== app.daily.date) enterDaily().catch(() => {});
+      if (!app.daily.practice && me.today !== app.daily.date) enterMode(app.mode).catch(() => {});
     }).catch(() => {});
   });
 }

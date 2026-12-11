@@ -201,6 +201,13 @@ const guestDatesStmt = db.prepare(`
   AND date NOT IN (SELECT date FROM guesses WHERE user_id = ?)`);
 const moveStmts = ['guesses', 'results', 'progress'].map((table) => db.prepare(`UPDATE ${table} SET user_id = ? WHERE user_id = ? AND date = ?`));
 const clearProgressStmt = db.prepare('DELETE FROM progress WHERE user_id = ? AND date = ?');
+// Plongées : celles des jours où l'autre fiche n'a pas plongé suivent. Les
+// réponses passent avant les plongées, que la condition relit.
+const moveDiveStmts = ['dive_guesses', 'dive_runs'].map((table) => db.prepare(`
+  UPDATE ${table} SET user_id = ? WHERE user_id = ? AND date NOT IN (SELECT date FROM dive_runs WHERE user_id = ?)`));
+async function moveDives(fromId, intoId) {
+  for (const stmt of moveDiveStmts) await stmt.run(intoId, fromId, intoId);
+}
 
 // Verse les parties d'un invité dans un compte, puis supprime l'invité.
 // Seules les dates que le compte n'a pas jouées sont reprises.
@@ -209,6 +216,7 @@ async function absorbGuest(guestId, ownerId) {
     await clearProgressStmt.run(ownerId, date);
     for (const stmt of moveStmts) await stmt.run(ownerId, guestId, date);
   }
+  await moveDives(guestId, ownerId);
   await deleteUserStmt.run(guestId);
 }
 
@@ -354,6 +362,7 @@ export async function mergePlayers(fromId, intoId) {
     await moveSessionsStmt.run(intoId, fromId);
     await movePinsStmt.run(intoId, fromId);
     await moveEventsStmt.run(intoId, fromId);
+    await moveDives(fromId, intoId);
     await deleteUserStmt.run(fromId);
     return plan;
   });

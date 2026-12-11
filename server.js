@@ -19,6 +19,7 @@ import { scheduleBackups } from './src/backup.js';
 import { config, enabledProviders, ROOT } from './src/config.js';
 import { authUrl, profileFromCallback, providerLabel, providerList } from './src/providers.js';
 import { db, seedCatalog } from './src/db.js';
+import { diveBoard, getDiveState, submitDive } from './src/dive.js';
 import { ensureDaily, GameError, getState, practiceOf, purgeOldPractice, startPractice, submitGuess, todayStr } from './src/game.js';
 import { clientIp as readClientIp, decoded, pathOf } from './src/request.js';
 import { invalidateLeaderboard, leaderboard } from './src/leaderboard.js';
@@ -456,8 +457,55 @@ const routes = [
     sendJson(ctx.res, 200, state);
   }],
 
+  // Plongée : une descente par jour en cinq étages, à part de la partie
+  // Classique. ?apercu=1 lit où en est le joueur sans démarrer le chrono.
+  ['GET', /^\/api\/plongee$/, async (ctx) => {
+    const user = requireUser(ctx);
+    const apercu = ctx.url.searchParams.has('apercu');
+    const before = apercu ? null : await getDiveState(user.id, todayStr(), { open: false });
+    const state = await getDiveState(user.id, todayStr(), { open: !apercu });
+    if (apercu) {
+      const { rows } = await diveBoard(todayStr(), user.id);
+      const leader = rows[0] ? { pseudo: rows[0].pseudo, score: rows[0].score } : null;
+      sendJson(ctx.res, 200, { ...state, board: { players: rows.length, leader } });
+      return;
+    }
+    if (before && !before.started && state.started) {
+      await track('partie_debut', whoIs(ctx), { partie: 'plongee', lieu: 1, titre: state.current?.title, type: state.current?.category });
+    }
+    sendJson(ctx.res, 200, state);
+  }],
+
+  ['POST', /^\/api\/plongee$/, async (ctx) => {
+    const user = requireUser(ctx);
+    rateLimit(`guess:${user.id}`, 60, 60e3);
+    const body = await readJson(ctx.req);
+    const placed = body.lat != null && body.lng != null;
+    const finished = await submitDive(user.id, String(body.date), body.idx, placed ? Number(body.lat) : null, placed ? Number(body.lng) : null);
+    // open: false : l'étage suivant reste fermé, son chrono ne tourne pas pendant le dévoilement.
+    const state = await getDiveState(user.id, String(body.date), { open: false });
+    const answer = state.done.at(-1);
+    await track('reponse', whoIs(ctx), {
+      partie: 'plongee',
+      lieu: answer.idx + 1,
+      titre: answer.title,
+      type: answer.category,
+      manque: answer.missed,
+      km: answer.missed ? undefined : Math.round(answer.distKm),
+      points: answer.points,
+      secondes: Math.round(answer.seconds * 10) / 10,
+    });
+    if (finished) {
+      await track('partie_fin', whoIs(ctx), { partie: 'plongee', score: state.score, maximum: state.maxScore, etages: state.depth, secondes: Math.round(state.elapsedSeconds) });
+    }
+    sendJson(ctx.res, 200, state);
+  }],
+
   ['GET', /^\/api\/leaderboard$/, async (ctx) => {
-    const board = await leaderboard(ctx.url.searchParams.get('scope'), todayStr(), ctx.user?.id ?? null);
+    const scope = ctx.url.searchParams.get('scope');
+    const board = scope === 'plongee'
+      ? await diveBoard(todayStr(), ctx.user?.id ?? null)
+      : await leaderboard(scope, todayStr(), ctx.user?.id ?? null);
     await track('classement', whoIs(ctx), { vue: board.scope });
     sendJson(ctx.res, 200, board);
   }],
