@@ -47,6 +47,19 @@ npm test
 - La carte montre les aires urbaines et les grands axes à partir du zoom 4, avec une légende.
 - Le classement départage les ex æquo par le temps total, mesuré par le serveur.
 
+## Plongée
+
+La page d'accueil propose deux modes. Classique est la partie décrite plus haut. Plongée est une descente quotidienne, à part : elle ne change ni le tirage ni le score de la partie Classique.
+
+- Cinq étages, la même descente pour tout le monde. 1 : un pays, sur la carte du monde. 2 : une ville de ce pays, carte cadrée sur le pays. 3, 4 et 5 : un lieu à moins de 400, 120 puis 40 km du lieu précédent, sur une carte cadrée sur ce rayon (`STAGES` dans `src/dive.js`).
+- La carte ne sort pas du cadre de l'étage et ne dézoome pas au-delà.
+- Une réponse est bonne à partir de 50 points sur 100. Sinon la plongée s'arrête, et les points de cette réponse comptent quand même.
+- L'échelle du score se resserre à chaque étage : une réponse passe jusqu'à 200 km du bord d'un pays, 70 km d'une ville, 4 km au dernier étage.
+- L'étage n vaut n fois 100 points, 1 500 au maximum.
+- Un seul chrono de 90 secondes pour toute la descente. Il s'arrête pendant le dévoilement de chaque réponse. À zéro, la plongée s'arrête.
+- Le pays est tiré parmi les pays connus ou moyens dont le catalogue permet cinq étages. Un pays ne revient qu'une fois tous les autres plongés. Les étages 4 et 5 écartent les lieux étendus sans contour réel, dont la zone couvrirait une bonne part du cadre.
+- Plongée a son onglet au classement, départagé par le temps.
+
 ## Comptes
 
 - Sans compte, le joueur choisit un pseudo. Sa progression est liée à son navigateur.
@@ -110,6 +123,7 @@ Le constructeur accepte six options pour ne refaire qu'une partie du travail :
 | `src/rum.js` | Contrôle des mesures envoyées par la page |
 | `src/leaderboard.js` | Classements jour, 7 jours, général |
 | `src/stats.js` | Statistiques par thème et classement par thème |
+| `src/dive.js` | Mode Plongée : tirage, cadre de la carte, score, classement |
 | `src/shape.js` | Distance d'un point au contour d'un lieu |
 | `src/admin.js` | Pins perso |
 | `src/tiles.js` | Cache des tuiles de carte |

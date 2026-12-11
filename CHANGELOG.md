@@ -4,6 +4,15 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
+## [Non publié]
+
+### Ajouté
+
+- Un deuxième mode de jeu, Plongée. La partie d'origine s'appelle désormais Classique, et la page d'accueil propose les deux. Chaque jour, une descente en 5 étages, la même pour tous : un pays sur la carte du monde, une ville de ce pays, puis trois lieux à moins de 400, 120 et 40 km du précédent. La carte se resserre à chaque étage et ne peut pas en sortir.
+- Plongée a un chrono de 90 secondes pour toute la descente. Il ne tourne que pendant que le joueur cherche. Une réponse sous 50 points sur 100 arrête la plongée.
+- L'étage n vaut n fois 100 points, 1 500 au maximum. Plongée a son propre onglet au classement et son résultat à copier.
+- L'écran de résultat de chaque mode mène à l'autre.
+
 ## [0.5.3] - 2026-12-02
 
 ### Corrigé

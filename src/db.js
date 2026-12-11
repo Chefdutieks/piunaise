@@ -263,6 +263,47 @@ const SCHEMA = `
     data TEXT
   );
   CREATE INDEX IF NOT EXISTS events_by_day ON events (day, type);
+  -- Mode Plongée (src/dive.js) : ses propres tables, à part de la partie Classique.
+  CREATE TABLE IF NOT EXISTS dive_days (
+    date TEXT PRIMARY KEY,
+    number INTEGER NOT NULL UNIQUE,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS dive_steps (
+    date TEXT NOT NULL REFERENCES dive_days(date),
+    idx INTEGER NOT NULL,
+    pin_id INTEGER NOT NULL REFERENCES pins(id),
+    PRIMARY KEY (date, idx)
+  );
+  CREATE TABLE IF NOT EXISTS dive_runs (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    -- Chrono : secondes déjà passées sur les étages répondus, et moment où
+    -- l'étage en cours s'est ouvert. Vide entre deux étages : le temps de
+    -- regarder la réponse ne compte pas.
+    spent REAL NOT NULL DEFAULT 0,
+    shown_at INTEGER,
+    score INTEGER NOT NULL DEFAULT 0,
+    depth INTEGER NOT NULL DEFAULT 0,
+    seconds REAL,
+    completed_at TEXT,
+    PRIMARY KEY (user_id, date)
+  );
+  CREATE INDEX IF NOT EXISTS dive_runs_by_date ON dive_runs (date, score DESC);
+  CREATE TABLE IF NOT EXISTS dive_guesses (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    idx INTEGER NOT NULL,
+    lat REAL,
+    lng REAL,
+    dist_km REAL NOT NULL,
+    base INTEGER NOT NULL,
+    points INTEGER NOT NULL,
+    seconds REAL NOT NULL,
+    missed INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, date, idx)
+  );
 `;
 
 // La base : un fichier SQLite par défaut, ou Postgres quand DATABASE_URL est
@@ -309,7 +350,8 @@ if (db.engine === 'postgres') {
   // Supabase publie toute table du schéma public par son API. La sécurité
   // par ligne, sans aucune règle, ferme cet accès : seul ce serveur,
   // connecté en propriétaire, lit et écrit.
-  for (const table of ['meta', 'users', 'identities', 'sessions', 'pins', 'dailies', 'daily_pins', 'progress', 'guesses', 'results', 'events']) {
+  for (const table of ['meta', 'users', 'identities', 'sessions', 'pins', 'dailies', 'daily_pins', 'progress', 'guesses', 'results', 'events',
+    'dive_days', 'dive_steps', 'dive_runs', 'dive_guesses']) {
     await db.exec(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`);
   }
 }

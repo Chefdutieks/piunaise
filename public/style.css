@@ -234,6 +234,23 @@ main { position: relative; }
 /* La partie d'essai, un cran en dessous : elle ne doit pas se prendre pour
    le bouton du jour. */
 .airlock .btn.outline { margin-top: 10px; }
+/* Choix du mode, en pastilles. Le mode choisi passe à l'encre, lettres en
+   laiton, comme un bonus. */
+.modes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
+.mode {
+  appearance: none;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(21, 21, 21, 0.09);
+  color: var(--encre);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mode:hover { background: rgba(21, 21, 21, 0.17); }
+.mode[aria-selected="true"] { background: var(--encre); color: var(--laiton); }
 .start-board { margin-top: 6px; font-size: 15px; font-weight: 600; line-height: 1.4; }
 .start-board:empty { display: none; }
 

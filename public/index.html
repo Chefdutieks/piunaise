@@ -71,6 +71,12 @@
          hublot montre la vraie carte du jeu, déjà chargée. -->
     <section class="airlock" id="start" hidden>
       <div class="airlock-head">
+        <!-- Les modes de jeu. Classique est la partie du jour d'origine,
+             Plongée descend du pays au coin de rue. -->
+        <div class="modes" role="tablist" aria-label="Mode de jeu">
+          <button class="mode" type="button" role="tab" data-mode="classique" aria-selected="true">Classique</button>
+          <button class="mode" type="button" role="tab" data-mode="plongee" aria-selected="false">Plongée</button>
+        </div>
         <p class="start-number" id="startNumber"></p>
         <h1 id="startTitle"></h1>
       </div>
@@ -108,6 +114,7 @@
           <button class="btn primary" id="shareBtn" type="button">Copier mon résultat</button>
           <button class="btn outline" id="heroBoard" type="button">Voir le classement</button>
           <button class="btn outline" id="heroStats" type="button">Voir mes stats</button>
+          <button class="btn outline" id="otherModeBtn" type="button"></button>
           <button class="btn outline" id="replayBtn" type="button">Jouer une partie d'essai</button>
           <button class="btn outline" id="heroSignin" type="button" hidden>Me connecter pour garder mes scores</button>
           <button class="btn ghost" id="backBtn" type="button" hidden>Revenir à la partie du jour</button>
@@ -197,6 +204,7 @@
       <button class="tab" type="button" role="tab" data-scope="all">Depuis le début</button>
       <button class="tab" type="button" role="tab" data-scope="theme">Par thème</button>
       <button class="tab" type="button" role="tab" data-scope="stats">Mes stats</button>
+      <button class="tab" type="button" role="tab" data-scope="plongee">Plongée</button>
     </div>
     <div class="board" id="board"></div>
   </dialog>

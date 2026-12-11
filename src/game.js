@@ -141,7 +141,7 @@ export function outsideZoneKm(pin, lat, lng) {
 // ---- Tirage de la daily --------------------------------------------------
 
 // Générateur pseudo-aléatoire déterministe : même clé, même tirage.
-function rngFor(key) {
+export function rngFor(key) {
   const digest = createHash('sha256').update(`${dailySeed()}:${key}`).digest();
   let state = digest.readUInt32LE(0);
   return () => {
@@ -152,7 +152,7 @@ function rngFor(key) {
   };
 }
 
-function shuffled(items, rand) {
+export function shuffled(items, rand) {
   const out = [...items];
   for (let i = out.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
@@ -366,7 +366,7 @@ const prompt = (pin) => ({
 // le plus proche et sa distance. C'est ce bord que la carte relie à la
 // réponse : viser le Burkina Faso depuis le Mali se mesure à la frontière,
 // pas au centre du pays.
-function landing(pin, guess) {
+export function landing(pin, guess) {
   if (guess.missed) return { bullseye: false, edge: null };
   const rings = ringsOf(pin);
   if (!rings) return { bullseye: outsideZoneKm(pin, guess.lat, guess.lng) === 0, edge: null };
