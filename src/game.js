@@ -39,6 +39,13 @@ const isPractice = (key) => PRACTICE_KEY.test(key);
 // qu'elle existe : voir practiceOf.
 export const ownsPractice = (key, userId) => PRACTICE_KEY.exec(key)?.[1] === String(userId);
 
+// Une partie en salon (mode Live) suit le même principe, sous une clé
+// "live-<code du salon>-<horodatage>". Ses joueurs la partagent. Voir src/live.js.
+const LIVE_KEY = /^live-[A-Z]{4}-\d{10,16}$/;
+export const isLive = (key) => LIVE_KEY.test(key);
+// Partie jetable : ni classement, ni série, ni lieu consommé.
+const isThrowaway = (key) => isPractice(key) || isLive(key);
+
 // ---- Dates ---------------------------------------------------------------
 
 const dayFormat = new Intl.DateTimeFormat('en-CA', {
@@ -259,7 +266,7 @@ export async function ensureDaily(date) {
   const known = await read();
   if (known.existing && known.have.length >= TOTAL_PINS) return known.existing;
 
-  const practice = isPractice(date);
+  const practice = isThrowaway(date);
   return tx(async () => {
     // Relu dans la transaction : entre la lecture ci-dessus et l'ouverture de
     // celle-ci, une autre requête a pu tirer la même partie.
@@ -288,8 +295,8 @@ export async function ensureDaily(date) {
     }
     if (have.length + added.length < TOTAL_PINS) throw new GameError('Le catalogue ne contient pas assez de pins.', 500);
 
-    // Les dailies sont numérotées 1, 2, 3. Les parties d'essai prennent des
-    // numéros négatifs, pour ne pas décaler cette suite.
+    // Les dailies sont numérotées 1, 2, 3. Les parties d'essai et de salon
+    // prennent des numéros négatifs, pour ne pas décaler cette suite.
     const number = practice ? Math.min(0, (await firstNumberStmt.get()).n) - 1 : (await lastNumberStmt.get()).n + 1;
     const daily = existing ?? { date, number };
     if (!existing) await insertDailyStmt.run(daily.date, daily.number, now());
@@ -445,6 +452,20 @@ export async function getState(userId, date, { open = true } = {}) {
 export async function submitGuess(userId, date, idx, lat, lng) {
   const practice = await practiceOf(date, userId);
   if (date !== todayStr() && !practice) throw new GameError('La daily a changé. Recharge la page.', 409);
+  // Une partie d'essai se termine sans laisser de résultat.
+  return recordGuess(userId, date, idx, lat, lng, { keepResult: !practice });
+}
+
+// Ce que le joueur voit d'un lieu avant d'y répondre, pour un salon.
+export async function promptOf(date, idx) {
+  const pins = await pinsFor(date);
+  return pins[idx] ? prompt(pins[idx]) : null;
+}
+
+// Note et range une réponse, sans regarder à quelle partie elle appartient :
+// submitGuess et src/live.js font ce contrôle avant. keepResult : écrit le
+// résultat de la partie au dernier lieu, pour le classement.
+export async function recordGuess(userId, date, idx, lat, lng, { keepResult = false } = {}) {
   if (!Number.isInteger(idx)) throw new GameError('Pin invalide.');
   // lat et lng absents : le temps s'est écoulé sans punaise posée.
   const placed = lat != null && lng != null;
@@ -477,8 +498,7 @@ export async function submitGuess(userId, date, idx, lat, lng) {
       await insertGuessStmt.run(userId, date, idx, lat, lng, distKm, points, seconds, speed, 0, now());
     }
     if (idx < pins.length - 1) return false;
-    // Une partie d'essai se termine sans laisser de résultat.
-    if (practice) return true;
+    if (!keepResult) return true;
     const totals = await totalsStmt.get(userId, date);
     await saveResultStmt.run(userId, date, totals.score, totals.seconds, now());
     return true;
@@ -502,11 +522,11 @@ export async function practiceOf(key, userId) {
   return ownsPractice(key, userId) && Boolean(await dailyExistsStmt.get(key));
 }
 
-const oldPracticeStmt = db.prepare("SELECT date FROM dailies WHERE date LIKE 'essai-%' AND created_at < ?");
+const oldPracticeStmt = db.prepare("SELECT date FROM dailies WHERE (date LIKE 'essai-%' OR date LIKE 'live-%') AND created_at < ?");
 const dropPracticeStmts = ['guesses', 'progress', 'daily_pins', 'dailies'].map((table) => db.prepare(`DELETE FROM ${table} WHERE date = ?`));
 
-// Les parties d'essai sont jetables : celles de plus de deux jours sont
-// retirées de la base au démarrage.
+// Les parties d'essai et de salon sont jetables : celles de plus de deux
+// jours sont retirées de la base au démarrage, puis toutes les heures.
 export async function purgeOldPractice() {
   const cutoff = new Date(Date.now() - 2 * 86400e3).toISOString();
   const old = await oldPracticeStmt.all(cutoff);

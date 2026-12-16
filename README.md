@@ -47,6 +47,19 @@ npm test
 - La carte montre les aires urbaines et les grands axes à partir du zoom 4, avec une légende.
 - Le classement départage les ex æquo par le temps total, mesuré par le serveur.
 
+## Mode Live
+
+Sur la page d'accueil, la pastille "Live" ouvre un salon entre amis. Le mode Classique reste la partie du jour.
+
+- Le joueur qui ouvre le salon reçoit un code de quatre lettres et un lien à partager. Il en est l'hôte, et lui seul lance la partie.
+- Un salon reçoit 12 joueurs au plus. Personne n'entre après le départ. Un salon jamais lancé expire au bout de deux heures.
+- Tout le salon joue les mêmes 10 lieux, avec les règles de la partie du jour : 30 secondes par lieu, vitesse, bonus sans frontières.
+- Chaque lieu s'ouvre au même instant pour tous, après un compte à rebours de 4 secondes pour le premier.
+- Un lieu se ferme quand tout le salon a répondu, ou à la fin du temps. Un joueur sans réponse prend zéro.
+- Le classement du salon reste affiché 8 secondes, avec les points que chacun vient de marquer, puis le lieu suivant s'ouvre.
+- Une partie de salon ne compte ni au classement ni dans les stats, et ne consomme aucun lieu de la partie du jour.
+- Le serveur tient l'horloge du salon. Chaque page relit le salon une fois par seconde (`src/live.js`, réglages dans `LIVE`).
+
 ## Comptes
 
 - Sans compte, le joueur choisit un pseudo. Sa progression est liée à son navigateur.
@@ -103,6 +116,7 @@ Le constructeur accepte six options pour ne refaire qu'une partie du travail :
 | `src/store.js` | Accès à la base : SQLite ou Postgres, même interface |
 | `src/db.js` | Schéma, types de lieux, chargement du catalogue |
 | `src/game.js` | Tirage quotidien, score, progression |
+| `src/live.js` | Mode Live : salons, horloge commune, classement du salon |
 | `src/auth.js` | Sessions, pseudos, comptes et identités reliées |
 | `src/providers.js` | Parcours de connexion de chaque fournisseur |
 | `src/assets.js` | Empreinte de contenu dans l'adresse des fichiers de la page |

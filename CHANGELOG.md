@@ -4,6 +4,12 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
+## [Non publié]
+
+### Ajouté
+
+- Mode Live : un salon entre amis, choisi par la pastille "Live" de la page d'accueil. L'hôte partage un code de quatre lettres, jusqu'à 12 joueurs jouent les mêmes 10 lieux en même temps, et le classement du salon s'affiche 8 secondes après chaque lieu. Une partie de salon ne compte pas au classement du jour.
+
 ## [0.5.3] - 2026-12-02
 
 ### Corrigé

@@ -19,6 +19,7 @@ import { scheduleBackups } from './src/backup.js';
 import { config, enabledProviders, ROOT } from './src/config.js';
 import { authUrl, profileFromCallback, providerLabel, providerList } from './src/providers.js';
 import { db, seedCatalog } from './src/db.js';
+import { cleanCode, createRoom, joinRoom, leaveRoom, purgeOldRooms, roomState, startRoom, submitLiveGuess } from './src/live.js';
 import { ensureDaily, GameError, getState, practiceOf, purgeOldPractice, startPractice, submitGuess, todayStr } from './src/game.js';
 import { clientIp as readClientIp, decoded, pathOf } from './src/request.js';
 import { invalidateLeaderboard, leaderboard } from './src/leaderboard.js';
@@ -427,6 +428,64 @@ const routes = [
     sendJson(ctx.res, 201, state);
   }],
 
+  // Mode Live : salon entre amis. Les pages du salon relisent son état
+  // chaque seconde, d'où une limite large sur la lecture.
+  ['POST', /^\/api\/live$/, async (ctx) => {
+    const user = requireUser(ctx);
+    rateLimit(`live-create:${user.id}`, 20, 3600e3);
+    const code = await createRoom(user.id);
+    await track('salon_ouvert', whoIs(ctx), { salon: code });
+    sendJson(ctx.res, 201, await roomState(user.id, code));
+  }],
+
+  ['POST', /^\/api\/live\/([A-Za-z]{4})\/join$/, async (ctx, code) => {
+    const user = requireUser(ctx);
+    rateLimit(`live-join:${user.id}`, 30, 600e3);
+    await joinRoom(user.id, cleanCode(code));
+    await track('salon_rejoint', whoIs(ctx), { salon: cleanCode(code) });
+    sendJson(ctx.res, 200, await roomState(user.id, cleanCode(code)));
+  }],
+
+  ['POST', /^\/api\/live\/([A-Za-z]{4})\/leave$/, async (ctx, code) => {
+    const user = requireUser(ctx);
+    await leaveRoom(user.id, cleanCode(code));
+    sendJson(ctx.res, 200, { ok: true });
+  }],
+
+  ['POST', /^\/api\/live\/([A-Za-z]{4})\/start$/, async (ctx, code) => {
+    const user = requireUser(ctx);
+    await startRoom(user.id, cleanCode(code));
+    const state = await roomState(user.id, cleanCode(code));
+    await track('partie_debut', whoIs(ctx), { partie: 'live', salon: state.code, joueurs: state.players.length });
+    sendJson(ctx.res, 200, state);
+  }],
+
+  ['GET', /^\/api\/live\/([A-Za-z]{4})$/, async (ctx, code) => {
+    const user = requireUser(ctx);
+    rateLimit(`live-read:${user.id}`, 300, 60e3);
+    sendJson(ctx.res, 200, await roomState(user.id, cleanCode(code)));
+  }],
+
+  ['POST', /^\/api\/live\/([A-Za-z]{4})\/guess$/, async (ctx, code) => {
+    const user = requireUser(ctx);
+    rateLimit(`guess:${user.id}`, 60, 60e3);
+    const body = await readJson(ctx.req);
+    const placed = body.lat != null && body.lng != null;
+    await submitLiveGuess(user.id, cleanCode(code), body.idx, placed ? Number(body.lat) : null, placed ? Number(body.lng) : null);
+    const state = await roomState(user.id, cleanCode(code));
+    const answer = state.game.done.at(-1);
+    await track('reponse', whoIs(ctx), {
+      partie: 'live',
+      salon: state.code,
+      lieu: answer.idx + 1,
+      titre: answer.title,
+      type: answer.category,
+      manque: answer.missed,
+      points: answer.points,
+    });
+    sendJson(ctx.res, 200, state);
+  }],
+
   ['POST', /^\/api\/guess$/, async (ctx) => {
     const user = requireUser(ctx);
     rateLimit(`guess:${user.id}`, 60, 60e3);
@@ -626,10 +685,12 @@ const seeded = await seedCatalog();
 if (seeded) console.log(`catalogue : ${seeded} lieux chargés`);
 const daily = await ensureDaily(todayStr());
 await purgeOldPractice();
+await purgeOldRooms();
 await purgeExpiredSessions();
 // Une purge ratée (base injoignable un instant) se retente à l'heure suivante.
 setInterval(() => {
   purgeOldPractice().catch((err) => console.error(`purge des parties d'essai impossible : ${err.message}`));
+  purgeOldRooms().catch((err) => console.error(`purge des salons impossible : ${err.message}`));
   purgeExpiredSessions().catch((err) => console.error(`purge des sessions impossible : ${err.message}`));
   purgeOldEvents().catch((err) => console.error(`purge du suivi impossible : ${err.message}`));
 }, 3600e3).unref();

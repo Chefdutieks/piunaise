@@ -17,6 +17,8 @@ const app = {
   attribution: '',
   adminStyleUrl: null,
   daily: null,
+  // Mode que montre la page d'accueil. Live ouvre la page du salon.
+  startMode: 'classique',
   phase: 'idle',        // idle | guess | reveal | finished
   busy: false,
   map: null,
@@ -1072,7 +1074,7 @@ function renderReveal(item) {
     h('small', { text: `${gap}${slow ? `, vitesse ${item.speedPct} %` : ''}` }));
   $('status').className = 'status result';
   $('status').replaceChildren(h('span', { class: 'tally' }, score, times), outcome);
-  $('primary').textContent = daily.finished ? 'Voir le résultat' : 'Suivant';
+  $('primary').textContent = daily.finished ? 'Voir le résultat' : app.room ? 'Attends le salon' : 'Suivant';
   $('primary').disabled = true;
   setLegend({ borders: true, zone: false });
   renderDots({ pending: item.idx });
@@ -1161,7 +1163,8 @@ function renderReveal(item) {
           CUES[cueOf(item)]();
           setLegend({ borders: true, zone: true });
           // Le joueur pressé peut passer au lieu suivant dès qu'il a vu le lieu.
-          $('primary').disabled = false;
+          // En salon, le lieu suivant s'ouvre pour tous en même temps.
+          if (!app.room || daily.finished) $('primary').disabled = false;
         },
       },
       { at: arrival + REVEAL.flash, run: () => live() && setZones(true) },
@@ -1212,17 +1215,23 @@ async function submitGuess({ timeUp = false } = {}) {
   // wrap() ramène la longitude entre -180 et 180 si la carte a été déroulée.
   const pos = app.draft ? app.draft.getLngLat().wrap() : null;
   try {
-    app.daily = await api('/api/guess', {
-      method: 'POST',
-      body: { date: app.daily.date, idx: app.daily.done.length, ...(pos ? { lat: pos.lat, lng: pos.lng } : {}) },
-    });
+    const body = { date: app.daily.date, idx: app.daily.done.length, ...(pos ? { lat: pos.lat, lng: pos.lng } : {}) };
+    if (app.room) {
+      const room = await api(`/api/live/${app.room.code}/guess`, { method: 'POST', body });
+      app.room = room;
+      app.daily = room.game;
+      renderLiveBoard();
+    } else {
+      app.daily = await api('/api/guess', { method: 'POST', body });
+    }
     renderReveal(app.daily.done.at(-1));
   } catch (err) {
     toast(err.message);
     // Après un envoi raté, la partie se recharge sur l'état du serveur :
-    // c'est lui qui tient le chrono.
+    // c'est lui qui tient le chrono. En salon, la relecture de chaque
+    // seconde s'en charge.
     app.busy = false;
-    await loadDaily().catch(() => {});
+    if (!app.room) await loadDaily().catch(() => {});
   } finally {
     app.busy = false;
   }
@@ -1234,6 +1243,7 @@ async function onPrimary() {
   // Le compte des points peut encore tourner : il se termine d'un coup.
   endSequence();
   if (app.daily.finished) return renderFinished();
+  if (app.room) return undefined;
   // Demander l'état ouvre le pin suivant et démarre son chrono côté serveur.
   app.busy = true;
   $('primary').disabled = true;
@@ -1257,19 +1267,23 @@ function renderFinished() {
   $('hero').hidden = false;
   $('recap').hidden = false;
 
-  $('heroLabel').textContent = daily.practice
-    ? 'Partie d\'essai, hors classement'
-    : `Piùnaise n°${daily.number}, ${fmtDate(daily.date)}`;
+  $('heroLabel').textContent = app.room ? `Salon ${app.room.code}, hors classement`
+    : daily.practice ? 'Partie d\'essai, hors classement'
+      : `Piùnaise n°${daily.number}, ${fmtDate(daily.date)}`;
   $('heroScore').textContent = number.format(daily.score);
   $('heroMax').textContent = ` / ${number.format(daily.maxScore)}`;
   $('heroMeta').textContent = `Terminée en ${fmtDuration(daily.seconds)}`;
-  // Une partie d'essai ne se partage pas et n'a pas de rang.
-  $('shareBtn').hidden = daily.practice;
-  $('heroBoard').hidden = daily.practice;
-  $('backBtn').hidden = !daily.practice;
+  // Une partie d'essai ou de salon ne se partage pas et n'a pas de rang du jour.
+  const aside = daily.practice || Boolean(app.room);
+  $('shareBtn').hidden = aside;
+  $('heroBoard').hidden = aside;
+  $('backBtn').hidden = !aside;
   // Un invité vient de marquer un score qui ne vit que sur ce navigateur.
   $('heroSignin').hidden = !(app.me.kind === 'guest' && app.providers.length > 0);
-  if (!daily.practice) {
+  if (app.room) {
+    $('heroMeta').textContent = roomRank();
+    renderLiveBoard();
+  } else if (!daily.practice) {
     api('/api/leaderboard?scope=day').then((board) => {
       const mine = board.rows.find((r) => r.me);
       if (mine) $('heroMeta').textContent = `Terminée en ${fmtDuration(daily.seconds)}, ${ordinal(mine.rank)} sur ${board.rows.length} aujourd'hui`;
@@ -1326,7 +1340,8 @@ function tickCountdown() {
 // Affiche l'état reçu du serveur : la question en cours ou l'écran de fin.
 function showState(state) {
   app.daily = state;
-  $('dailyNumber').textContent = state.practice ? 'essai' : `n°${state.number}`;
+  $('dailyNumber').textContent = app.room ? `salon ${app.room.code}` : state.practice ? 'essai' : `n°${state.number}`;
+  $('liveBoard').hidden = !app.room;
   $('game').classList.remove('finished', 'bare');
   $('hero').hidden = true;
   $('recap').hidden = true;
@@ -1335,7 +1350,8 @@ function showState(state) {
   if (state.finished) renderFinished();
   else {
     rum.vue('partie');
-    renderPrompt();
+    // En salon, un lieu fermé n'a plus de question : src/live.js le dévoile.
+    if (state.current) renderPrompt();
   }
 }
 
@@ -1366,6 +1382,7 @@ async function startPractice() {
 }
 
 async function backToDaily() {
+  leaveLiveView();
   await enterDaily().catch((err) => toast(err.message));
 }
 
@@ -1673,8 +1690,10 @@ async function onGuest(event) {
   await sendOnce(event.currentTarget, async () => {
     try {
       app.me = (await api('/api/guest', { method: 'POST', body: { pseudo: $('pseudoInput').value } })).user;
-      // Comme tout joueur qui arrive : par la page d'accueil, pas droit dans un lieu.
-      await enterDaily();
+      // Comme tout joueur qui arrive : par la page d'accueil, pas droit dans
+      // un lieu. Seul le lien d'un salon mène ailleurs.
+      const salon = roomInUrl();
+      await (salon ? joinRoom(salon) : enterDaily());
     } catch (err) {
       toast(err.message);
     }
@@ -1986,7 +2005,7 @@ async function showAdmin() {
 // Nom de chaque écran dans les mesures. La page de connexion est celle où
 // l'on se connecte ou choisit un pseudo. La page d'accueil est le sas qui
 // reçoit un joueur connu, avec la carte derrière son hublot.
-const VIEW_NAMES = { welcome: 'connexion', start: 'accueil', game: 'partie', admin: 'admin' };
+const VIEW_NAMES = { welcome: 'connexion', start: 'accueil', live: 'salon', game: 'partie', admin: 'admin' };
 
 function show(view) {
   // Un dévoilement en cours se termine avant de changer d'écran.
@@ -2026,6 +2045,194 @@ async function showGame() {
   renderAccountChip();
   show('game');
   await loadDaily();
+}
+
+// ---- Mode Live : le salon entre amis ----------------------------------------
+
+// Un salon se lit sur le serveur chaque seconde. C'est lui qui tient
+// l'horloge : il ouvre chaque lieu pour tout le salon au même instant, le
+// ferme quand tout le monde a répondu ou à la fin du temps, puis montre le
+// classement quelques secondes avant le lieu suivant.
+const LIVE_POLL_MS = 1000;
+let livePoll = 0;
+let liveReading = false;
+
+// Code du salon dans l'adresse, quand le joueur arrive par un lien partagé.
+const roomInUrl = () => new URLSearchParams(location.search).get('salon');
+
+function openLiveEntry() {
+  leaveLiveView();
+  $('liveEntry').hidden = false;
+  $('liveLobby').hidden = true;
+  $('liveLeave').textContent = 'Revenir à l\'accueil';
+  show('live');
+  // La carte se prépare pendant que les amis arrivent.
+  warmMap();
+}
+
+function leaveLiveView() {
+  clearInterval(livePoll);
+  livePoll = 0;
+  app.room = null;
+  $('liveBoard').hidden = true;
+  if (location.search.includes('salon=')) history.replaceState(null, '', '/');
+}
+
+function enterRoom(state) {
+  renderAccountChip();
+  app.room = state;
+  history.replaceState(null, '', `/?salon=${state.code}`);
+  clearInterval(livePoll);
+  livePoll = setInterval(readRoom, LIVE_POLL_MS);
+  applyRoom(state);
+}
+
+async function createRoom() {
+  try {
+    enterRoom(await api('/api/live', { method: 'POST', body: {} }));
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function joinRoom(value) {
+  const code = String(value).trim().toUpperCase();
+  try {
+    if (!/^[A-Z]{4}$/.test(code)) throw new Error('Un code de salon tient en quatre lettres.');
+    enterRoom(await api(`/api/live/${code}/join`, { method: 'POST', body: {} }));
+  } catch (err) {
+    toast(err.message);
+    // Arrivé par un lien périmé : la page d'entrée du salon prend la place.
+    if (!app.room || app.room.code !== code) openLiveEntry();
+  }
+}
+
+async function startRoom() {
+  $('liveStart').disabled = true;
+  try {
+    applyRoom(await api(`/api/live/${app.room.code}/start`, { method: 'POST', body: {} }));
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    $('liveStart').disabled = false;
+  }
+}
+
+async function leaveRoom() {
+  const room = app.room;
+  leaveLiveView();
+  if (room?.phase === 'lobby') await api(`/api/live/${room.code}/leave`, { method: 'POST', body: {} }).catch(() => {});
+  await enterDaily().catch((err) => toast(err.message));
+}
+
+async function copyRoomLink() {
+  const link = `${location.origin}/?salon=${app.room.code}`;
+  try {
+    await navigator.clipboard.writeText(link);
+    toast('Lien du salon copié.');
+  } catch {
+    toast(link);
+  }
+}
+
+async function readRoom() {
+  // Une réponse en route rendra elle-même l'état du salon.
+  if (!app.room || liveReading || app.busy) return;
+  liveReading = true;
+  const { code } = app.room;
+  try {
+    const state = await api(`/api/live/${code}`);
+    if (app.room?.code === code && !app.busy) applyRoom(state);
+  } catch {
+    // Réseau coupé un instant : la lecture suivante rattrape.
+  } finally {
+    liveReading = false;
+  }
+}
+
+// Affiche l'état du salon. Les lieux passent par les écrans de la partie
+// habituelle : même panneau, même jauge, même dévoilement.
+function applyRoom(state) {
+  app.room = state;
+  if (state.phase === 'lobby' || state.phase === 'countdown') {
+    if ($('live').hidden) show('live');
+    renderLobby(state);
+    return;
+  }
+  if (state.phase === 'end') {
+    // La partie est finie pour tout le salon : plus rien à relire.
+    clearInterval(livePoll);
+    livePoll = 0;
+  }
+  const game = state.game;
+  if ($('game').hidden) show('game');
+  if (game.current) {
+    // Un lieu vient de s'ouvrir pour tout le salon.
+    if (app.phase !== 'guess' || app.daily?.current?.idx !== game.current.idx) showState(game);
+  } else if (app.phase === 'finished') {
+    // Résultat déjà affiché : seul le rang bouge, au fil des derniers joueurs.
+    $('heroMeta').textContent = roomRank();
+  } else if (game.finished && app.phase !== 'reveal') {
+    showState(game);
+  } else if (app.phase !== 'reveal' && game.done.length > 0) {
+    // Page rechargée, ou lieu fermé avant que la réponse ne parte : le
+    // dernier lieu joué se dévoile.
+    showState({ ...game, current: null, finished: false });
+    renderReveal(game.done.at(-1));
+    app.daily = game;
+  } else {
+    app.daily = { ...game, current: null };
+  }
+  if (app.phase === 'reveal' && !game.finished) {
+    $('primary').textContent = state.phase === 'pause' ? `Lieu suivant dans ${Math.ceil(state.opensIn)} s` : 'Attends le salon';
+  }
+  renderLiveBoard();
+}
+
+// Rang du joueur dans le salon, pour l'écran de fin.
+function roomRank() {
+  const { players } = app.room;
+  return `${ordinal(players.findIndex((p) => p.me) + 1)} sur ${players.length} dans le salon`;
+}
+
+function renderLobby(state) {
+  $('liveEntry').hidden = true;
+  $('liveLobby').hidden = false;
+  $('liveCode').textContent = state.code;
+  $('livePlayers').replaceChildren(...state.players.map((p) => h('li', { class: p.me ? 'me' : '' },
+    h('span', { text: p.pseudo }),
+    h('small', { text: [p.host ? 'hôte' : null, p.me ? 'toi' : null].filter(Boolean).join(', ') }))));
+  const others = state.players.length - 1;
+  $('liveWait').textContent = state.phase === 'countdown' ? `Départ dans ${Math.ceil(state.opensIn)} s`
+    : !state.host ? 'L\'hôte lance la partie quand tout le monde est là.'
+      : others === 0 ? 'Donne le code à tes amis, puis lance la partie.'
+        : `${plural(others, 'ami est là', 'amis sont là')}. Lance quand tout le monde est prêt.`;
+  $('liveStart').hidden = !(state.host && state.phase === 'lobby');
+  $('liveCopy').hidden = state.phase !== 'lobby';
+  $('liveLeave').textContent = 'Quitter le salon';
+  $('liveLeave').hidden = state.phase !== 'lobby';
+  if (state.phase === 'countdown') ensureGameMap();
+}
+
+// Le classement du salon, sous la carte pendant la partie et sous le score à
+// la fin. Pendant un lieu, il dit qui a répondu. Entre deux lieux, ce que
+// chacun vient de marquer.
+function renderLiveBoard() {
+  const state = app.room;
+  if (!state || !state.game) return;
+  $('liveBoard').hidden = false;
+  const answered = state.players.filter((p) => p.answered).length;
+  $('liveBoardHead').textContent = state.phase === 'end' ? 'Classement du salon'
+    : state.phase === 'pause' ? `Classement du salon, lieu suivant dans ${Math.ceil(state.opensIn)} s`
+      : `${answered} sur ${state.players.length} ${answered > 1 ? 'ont répondu' : 'a répondu'}`;
+  $('liveBoardRows').replaceChildren(...state.players.map((p, i) => {
+    const note = state.phase === 'play' ? (p.answered ? 'a répondu' : '')
+      : p.last ? (p.last.missed ? 'temps écoulé' : `+${number.format(p.last.points)}`) : '';
+    return h('li', { class: p.me ? 'me' : '' },
+      h('span', { text: `${i + 1}. ${p.pseudo}` }),
+      h('b', { text: number.format(p.score) }),
+      h('small', { text: note }));
+  }));
 }
 
 // ---- Page d'accueil : le sas ------------------------------------------------
@@ -2128,6 +2335,7 @@ function renderStart(state) {
   app.phase = 'idle';
   $('dailyNumber').textContent = '';
   $('startNumber').textContent = `n°${state.number}`;
+  paintModes();
   $('startTitle').textContent = date[0].toUpperCase() + date.slice(1);
   $('startLead').textContent = begun
     ? `Tu en es au lieu ${state.done.length + 1} sur ${state.total}, avec ${fmtPoints(state.score)}.`
@@ -2172,6 +2380,13 @@ async function enterDaily() {
     show('start');
     renderStart(state);
   }
+}
+
+const enterMode = async (mode = app.startMode) => (mode === 'live' ? openLiveEntry() : enterDaily());
+
+// Pastilles du choix de mode, sur la page d'accueil.
+function paintModes() {
+  for (const tab of document.querySelectorAll('.mode[data-mode]')) tab.setAttribute('aria-selected', String(tab.dataset.mode === app.startMode));
 }
 
 // Le joueur quitte le sas pour une partie. Le hublot s'ouvre sur toute la
@@ -2227,6 +2442,9 @@ async function route() {
     toast('La page admin est réservée aux comptes autorisés.');
   }
   if (!app.me) return showWelcome();
+  // Lien d'un salon, "/?salon=ABCD" : le joueur y entre directement.
+  const salon = roomInUrl();
+  if (salon) return joinRoom(salon);
   return enterDaily();
 }
 
@@ -2243,6 +2461,20 @@ function wire() {
   $('startBtn').addEventListener('click', onStart);
   $('startPorthole').addEventListener('click', onStart);
   $('startPracticeBtn').addEventListener('click', onStartPractice);
+  for (const tab of document.querySelectorAll('.mode[data-mode]')) {
+    tab.addEventListener('click', () => {
+      if (tab.dataset.mode === app.startMode || leavingAirlock) return;
+      enterMode(tab.dataset.mode).catch((err) => toast(err.message));
+    });
+  }
+  $('liveCreate').addEventListener('click', createRoom);
+  $('liveJoinForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    joinRoom($('liveCodeInput').value);
+  });
+  $('liveStart').addEventListener('click', startRoom);
+  $('liveCopy').addEventListener('click', copyRoomLink);
+  $('liveLeave').addEventListener('click', leaveRoom);
   // Le rond suit son emplacement quand le sas change de taille, quand la
   // police arrive et quand le joueur fait défiler la page.
   const follow = new ResizeObserver(alignPorthole);
@@ -2306,7 +2538,7 @@ function wire() {
       enterDaily().catch(() => {});
       return;
     }
-    if ($('game').hidden || !app.daily) return;
+    if ($('game').hidden || !app.daily || app.room) return;
     api('/api/me').then((me) => {
       if (!app.daily.practice && me.today !== app.daily.date) enterDaily().catch(() => {});
     }).catch(() => {});

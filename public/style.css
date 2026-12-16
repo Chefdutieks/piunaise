@@ -234,6 +234,23 @@ main { position: relative; }
 /* La partie d'essai, un cran en dessous : elle ne doit pas se prendre pour
    le bouton du jour. */
 .airlock .btn.outline { margin-top: 10px; }
+/* Choix du mode, en pastilles. Le mode choisi passe à l'encre, lettres en
+   laiton, comme un bonus. */
+.modes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
+.mode {
+  appearance: none;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(21, 21, 21, 0.09);
+  color: var(--encre);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mode:hover { background: rgba(21, 21, 21, 0.17); }
+.mode[aria-selected="true"] { background: var(--encre); color: var(--laiton); }
 .start-board { margin-top: 6px; font-size: 15px; font-weight: 600; line-height: 1.4; }
 .start-board:empty { display: none; }
 
@@ -521,6 +538,52 @@ main { position: relative; }
 .dist-tag span { transition: opacity 120ms linear; }
 .dist-tag.early span { opacity: 0; }
 .dist-tag span { display: block; padding: 2px 8px; background: var(--encre); color: var(--laiton); font-size: 15px; font-weight: 800; font-stretch: 75%; font-variant-numeric: tabular-nums; line-height: 1.25; white-space: nowrap; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); }
+
+/* ---- Mode Live : le salon entre amis ---------------------------------- */
+
+/* Même aplat de laiton que le sas. Le code du salon y est la seule chose en
+   très grand : c'est lui qu'on dicte aux amis. */
+.salon {
+  --surface: var(--laiton);
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 22px;
+  padding: 26px 20px 32px;
+  background: var(--laiton);
+}
+.salon-entry, .salon-lobby { width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 14px; }
+.salon h1 { font-size: clamp(34px, 8vw, 56px); font-weight: 800; font-stretch: 75%; line-height: 1; }
+.salon .note, .salon .btn.ghost { color: var(--encre); }
+.salon input[type="text"] { background: var(--blanc); text-transform: uppercase; letter-spacing: 0.12em; font-weight: 700; }
+.salon .btn.primary { padding-block: 15px; font-size: 18px; }
+.salon-label { font-weight: 600; }
+.salon-code { font-size: clamp(96px, 28vw, 180px); font-weight: 800; font-stretch: 75%; line-height: 0.86; letter-spacing: 0.02em; }
+.salon-lobby .btn.outline { align-self: flex-start; }
+/* Les joueurs du salon : un bloc à angles droits, une ligne par joueur. */
+.salon-players { list-style: none; margin: 6px 0 0; padding: 0; background: var(--blanc); }
+.salon-players li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 14px; font-size: 18px; font-weight: 700; }
+.salon-players li + li { border-top: 1px solid var(--filet); }
+.salon-players li small { font-size: 14px; font-weight: 600; color: var(--gris); }
+.salon-players li.me { background: var(--encre); color: var(--laiton); }
+.salon-players li.me small { color: var(--blanc); }
+
+/* Classement du salon pendant la partie : une bande sous la barre d'action,
+   un bloc par joueur, qui défile de côté quand le salon est grand. */
+.live-board { flex: 0 0 auto; padding: 8px 14px 10px; background: var(--encre); color: var(--blanc); }
+.live-board-head { font-size: 14px; font-weight: 600; }
+.live-board ol { list-style: none; display: flex; gap: 6px; margin: 6px 0 0; padding: 0; overflow-x: auto; }
+.live-board li { flex: none; display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; background: rgba(255, 255, 255, 0.1); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.live-board li.me { background: var(--laiton); color: var(--encre); }
+.live-board li b { font-size: 20px; font-weight: 800; font-stretch: 75%; }
+.live-board li small { font-size: 13px; font-weight: 700; opacity: 0.8; }
+/* En fin de partie, la bande devient le classement final, sous le score. */
+.game.finished .live-board { padding: 16px; }
+.game.finished .live-board ol { flex-direction: column; overflow: visible; max-width: 760px; }
+.game.finished .live-board li { justify-content: space-between; padding: 10px 14px; }
 
 /* ---- Fin de partie ---------------------------------------------------- */
 
