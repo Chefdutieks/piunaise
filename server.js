@@ -19,7 +19,7 @@ import { scheduleBackups } from './src/backup.js';
 import { config, enabledProviders, ROOT } from './src/config.js';
 import { authUrl, profileFromCallback, providerLabel, providerList } from './src/providers.js';
 import { db, seedCatalog } from './src/db.js';
-import { cleanCode, createRoom, joinRoom, leaveRoom, purgeOldRooms, roomState, startRoom, submitLiveGuess } from './src/live.js';
+import { cleanCode, createRoom, joinRoom, leaveRoom, purgeOldRooms, roomState, setSettings, startRoom, submitLiveGuess } from './src/live.js';
 import { ensureDaily, GameError, getState, practiceOf, purgeOldPractice, startPractice, submitGuess, todayStr } from './src/game.js';
 import { clientIp as readClientIp, decoded, pathOf } from './src/request.js';
 import { invalidateLeaderboard, leaderboard } from './src/leaderboard.js';
@@ -452,11 +452,18 @@ const routes = [
     sendJson(ctx.res, 200, { ok: true });
   }],
 
+  ['POST', /^\/api\/live\/([A-Za-z]{4})\/settings$/, async (ctx, code) => {
+    const user = requireUser(ctx);
+    rateLimit(`live-settings:${user.id}`, 60, 60e3);
+    await setSettings(user.id, cleanCode(code), await readJson(ctx.req));
+    sendJson(ctx.res, 200, await roomState(user.id, cleanCode(code)));
+  }],
+
   ['POST', /^\/api\/live\/([A-Za-z]{4})\/start$/, async (ctx, code) => {
     const user = requireUser(ctx);
     await startRoom(user.id, cleanCode(code));
     const state = await roomState(user.id, cleanCode(code));
-    await track('partie_debut', whoIs(ctx), { partie: 'live', salon: state.code, joueurs: state.players.length });
+    await track('partie_debut', whoIs(ctx), { partie: 'live', salon: state.code, joueurs: state.players.length, ...state.settings });
     sendJson(ctx.res, 200, state);
   }],
 

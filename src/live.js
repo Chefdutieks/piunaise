@@ -12,7 +12,7 @@
 
 import { randomInt } from 'node:crypto';
 import { db, tx } from './db.js';
-import { ensureDaily, GameError, getState, promptOf, recordGuess, SPEED } from './game.js';
+import { ensureLiveGame, GameError, getState, promptOf, recordGuess, speedFor } from './game.js';
 
 // Lettres d'un code : ni I ni O, qu'on confond avec 1 et 0.
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -29,7 +29,30 @@ export const LIVE = {
   lobbyMs: 2 * 3600e3,
 };
 
-const roomStmt = db.prepare('SELECT code, game, host_id, created_at, round, round_at, ended_at FROM live_rooms WHERE code = ?');
+// Réglages que l'hôte choisit avant le départ. La première valeur de chaque
+// liste est celle d'un salon neuf : la partie du jour, en salon.
+export const SETTINGS = {
+  count: [10, 5, 15],
+  seconds: [30, 15, 60],
+  level: ['mix', 'connus', 'difficiles'],
+  theme: ['tous', 'villes', 'pays', 'sites', 'nature'],
+};
+const DEFAULT_SETTINGS = Object.fromEntries(Object.entries(SETTINGS).map(([key, values]) => [key, values[0]]));
+
+// Garde les réglages connus d'une demande, et seulement eux.
+export function cleanSettings(asked, base = DEFAULT_SETTINGS) {
+  const out = { ...base };
+  for (const [key, values] of Object.entries(SETTINGS)) {
+    if (asked?.[key] === undefined) continue;
+    const value = values.find((v) => String(v) === String(asked[key]));
+    if (value === undefined) throw new GameError('Réglage inconnu.');
+    out[key] = value;
+  }
+  return out;
+}
+
+const roomStmt = db.prepare('SELECT code, game, host_id, created_at, settings, round, round_at, ended_at FROM live_rooms WHERE code = ?');
+const settingsStmt = db.prepare('UPDATE live_rooms SET settings = ? WHERE code = ? AND round IS NULL');
 const insertRoomStmt = db.prepare('INSERT INTO live_rooms (code, game, host_id, created_at) VALUES (?, ?, ?, ?)');
 const playersStmt = db.prepare(`
   SELECT lp.user_id, u.pseudo FROM live_players lp JOIN users u ON u.id = lp.user_id
@@ -50,7 +73,14 @@ const num = (value) => (value == null ? null : Number(value));
 const roomOf = async (code) => {
   const row = await roomStmt.get(code);
   if (!row) return null;
-  return { ...row, created_at: num(row.created_at), round: num(row.round), round_at: num(row.round_at), ended_at: num(row.ended_at) };
+  return {
+    ...row,
+    settings: cleanSettings(row.settings ? JSON.parse(row.settings) : {}),
+    created_at: num(row.created_at),
+    round: num(row.round),
+    round_at: num(row.round_at),
+    ended_at: num(row.ended_at),
+  };
 };
 
 // Lit un code tapé par un joueur : "abcd" ou " ABCD " passent.
@@ -107,6 +137,16 @@ export async function leaveRoom(userId, code) {
   });
 }
 
+// L'hôte change les réglages du salon, avant le départ seulement.
+export async function setSettings(userId, code, asked) {
+  return tx(async () => {
+    const room = await requireRoom(code);
+    if (Number(room.host_id) !== userId) throw new GameError('Seul l\'hôte du salon choisit les réglages.', 403);
+    if (room.round != null) throw new GameError('La partie de ce salon a déjà commencé.', 409);
+    await settingsStmt.run(JSON.stringify(cleanSettings(asked, room.settings)), code);
+  });
+}
+
 // L'hôte lance la partie : le premier lieu s'ouvre après le compte à rebours.
 export async function startRoom(userId, code, at = Date.now()) {
   return tx(async () => {
@@ -114,7 +154,7 @@ export async function startRoom(userId, code, at = Date.now()) {
     if (Number(room.host_id) !== userId) throw new GameError('Seul l\'hôte du salon lance la partie.', 403);
     if (room.round != null) return;
     // Le tirage se fait ici, pour que le premier lieu ne coûte rien au chrono.
-    await ensureDaily(room.game);
+    await ensureLiveGame(room.game, room.settings);
     const opensAt = at + LIVE.countdownMs;
     await startStmt.run(opensAt, code);
     for (const p of await playersStmt.all(code)) await showStmt.run(p.user_id, room.game, 0, opensAt);
@@ -133,13 +173,13 @@ async function advance(code, at) {
     while (room.round != null && room.ended_at == null && at >= room.round_at) {
       const answered = new Set((await answersStmt.all(room.game))
         .filter((a) => Number(a.idx) === room.round).map((a) => Number(a.user_id)));
-      const deadline = room.round_at + SPEED.limitSeconds * 1000 + LIVE.closeGraceMs;
+      const deadline = room.round_at + room.settings.seconds * 1000 + LIVE.closeGraceMs;
       const everyone = players.every((p) => answered.has(Number(p.user_id)));
       if (!everyone && at < deadline) break;
       // Tous ont répondu : le lieu se ferme maintenant. Sinon, à la limite.
       const closedAt = everyone ? at : deadline;
       for (const p of players) {
-        if (!answered.has(Number(p.user_id))) await recordGuess(Number(p.user_id), room.game, room.round, null, null);
+        if (!answered.has(Number(p.user_id))) await recordGuess(Number(p.user_id), room.game, room.round, null, null, { speed: speedFor(room.settings.seconds) });
       }
       if (room.round + 1 >= total) {
         await endStmt.run(closedAt, code);
@@ -202,8 +242,10 @@ export async function roomState(userId, code, at = Date.now()) {
     // Secondes avant l'ouverture du prochain lieu, pendant le compte à rebours et la pause.
     opensIn: phase === 'countdown' || phase === 'pause' ? (room.round_at - at) / 1000 : null,
     maxPlayers: LIVE.maxPlayers,
+    settings: room.settings,
     players: ranking,
-    game: game && { ...game, current, live: true },
+    // La jauge de la page suit le temps par lieu du salon.
+    game: game && { ...game, current, speed: speedFor(room.settings.seconds), live: true },
   };
 }
 
@@ -212,7 +254,7 @@ export async function submitLiveGuess(userId, code, idx, lat, lng, at = Date.now
   const { room, players } = await advance(code, at);
   if (!players.some((p) => Number(p.user_id) === userId)) throw new GameError('Tu ne fais pas partie de ce salon.', 403);
   if (phaseOf(room, at) !== 'play' || idx !== room.round) throw new GameError('Ce lieu est déjà fermé.', 409);
-  await recordGuess(userId, room.game, idx, lat, lng);
+  await recordGuess(userId, room.game, idx, lat, lng, { speed: speedFor(room.settings.seconds) });
 }
 
 // Salons de plus de deux jours : retirés avec leurs joueurs. Leurs parties

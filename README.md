@@ -53,7 +53,13 @@ Sur la page d'accueil, la pastille "Live" ouvre un salon entre amis. Le mode Cla
 
 - Le joueur qui ouvre le salon reçoit un code de quatre lettres et un lien à partager. Il en est l'hôte, et lui seul lance la partie.
 - Un salon reçoit 12 joueurs au plus. Personne n'entre après le départ. Un salon jamais lancé expire au bout de deux heures.
-- Tout le salon joue les mêmes 10 lieux, avec les règles de la partie du jour : 30 secondes par lieu, vitesse, bonus sans frontières.
+- Avant le départ, l'hôte règle la partie, et les autres joueurs voient ses choix :
+  - nombre de lieux : 5, 10 ou 15. Les 3 derniers sont des bonus, un seul à 5 lieux ;
+  - temps par lieu : 15, 30 ou 60 secondes. Le score baisse jusqu'à 70 % à la fin du temps ;
+  - difficulté : le mélange de la partie du jour, les lieux connus ou les lieux difficiles ;
+  - thème : tous, villes, pays, monuments et sites, ou nature.
+- Un salon neuf reprend les règles de la partie du jour : 10 lieux, 30 secondes, mélange, tous les thèmes.
+- Tout le salon joue les mêmes lieux, avec la vitesse et les bonus sans frontières de la partie du jour.
 - Chaque lieu s'ouvre au même instant pour tous, après un compte à rebours de 4 secondes pour le premier.
 - Un lieu se ferme quand tout le salon a répondu, ou à la fin du temps. Un joueur sans réponse prend zéro.
 - Le classement du salon reste affiché 8 secondes, avec les points que chacun vient de marquer, puis le lieu suivant s'ouvre.

@@ -563,6 +563,14 @@ main { position: relative; }
 .salon-label { font-weight: 600; }
 .salon-code { font-size: clamp(96px, 28vw, 180px); font-weight: 800; font-stretch: 75%; line-height: 0.86; letter-spacing: 0.02em; }
 .salon-lobby .btn.outline { align-self: flex-start; }
+/* Réglages du salon : une ligne de pastilles par réglage, comme le choix
+   du mode. Les invités voient le choix de l'hôte sans pouvoir le changer. */
+.salon-settings { display: flex; flex-direction: column; gap: 10px; }
+.salon-settings .setting-label { margin-bottom: 4px; font-size: 14px; font-weight: 700; }
+.salon-settings .modes { margin-bottom: 0; }
+.salon-settings .mode:disabled { cursor: default; }
+.salon-settings .mode:disabled:not([aria-selected="true"]) { opacity: 0.45; }
+
 /* Les joueurs du salon : un bloc à angles droits, une ligne par joueur. */
 .salon-players { list-style: none; margin: 6px 0 0; padding: 0; background: var(--blanc); }
 .salon-players li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 14px; font-size: 18px; font-weight: 700; }

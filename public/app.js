@@ -2195,10 +2195,48 @@ function roomRank() {
   return `${ordinal(players.findIndex((p) => p.me) + 1)} sur ${players.length} dans le salon`;
 }
 
+// Réglages du salon, dans l'ordre affiché. Les valeurs sont celles que le
+// serveur accepte (SETTINGS dans src/live.js).
+const ROOM_SETTINGS = [
+  ['count', 'Nombre de lieux', [[5, '5'], [10, '10'], [15, '15']]],
+  ['seconds', 'Temps par lieu', [[15, '15 s'], [30, '30 s'], [60, '60 s']]],
+  ['level', 'Difficulté', [['mix', 'Mélange'], ['connus', 'Connus'], ['difficiles', 'Difficiles']]],
+  ['theme', 'Thème', [['tous', 'Tous'], ['villes', 'Villes'], ['pays', 'Pays'], ['sites', 'Monuments et sites'], ['nature', 'Nature']]],
+];
+
+function renderRoomSettings(state) {
+  const editable = state.host && state.phase === 'lobby';
+  $('liveSettings').replaceChildren(...ROOM_SETTINGS.map(([key, label, choices]) => h('div', {},
+    h('p', { class: 'setting-label', text: label }),
+    h('div', { class: 'modes', role: 'radiogroup', 'aria-label': label }, ...choices.map(([value, text]) => {
+      const button = h('button', {
+        class: 'mode',
+        type: 'button',
+        role: 'radio',
+        'aria-selected': String(state.settings[key] === value),
+        'aria-checked': String(state.settings[key] === value),
+        text,
+        onclick: () => changeRoomSetting(key, value),
+      });
+      button.disabled = !editable;
+      return button;
+    })))));
+}
+
+async function changeRoomSetting(key, value) {
+  if (!app.room || app.room.settings[key] === value) return;
+  try {
+    applyRoom(await api(`/api/live/${app.room.code}/settings`, { method: 'POST', body: { [key]: value } }));
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
 function renderLobby(state) {
   $('liveEntry').hidden = true;
   $('liveLobby').hidden = false;
   $('liveCode').textContent = state.code;
+  renderRoomSettings(state);
   $('livePlayers').replaceChildren(...state.players.map((p) => h('li', { class: p.me ? 'me' : '' },
     h('span', { text: p.pseudo }),
     h('small', { text: [p.host ? 'hôte' : null, p.me ? 'toi' : null].filter(Boolean).join(', ') }))));

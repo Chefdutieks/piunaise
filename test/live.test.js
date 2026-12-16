@@ -9,7 +9,7 @@ import { after, test } from 'node:test';
 const dataDir = mkdtempSync(join(tmpdir(), 'punaise-live-'));
 process.env.DATA_DIR = dataDir;
 
-const { db, now, seedCatalog } = await import('../src/db.js');
+const { db, now, seedCatalog, themeOf } = await import('../src/db.js');
 const game = await import('../src/game.js');
 const live = await import('../src/live.js');
 const { statsFor } = await import('../src/stats.js');
@@ -36,11 +36,12 @@ const targetOf = async (key, idx) => db.prepare(`
   SELECT p.lat, p.lng FROM daily_pins dp JOIN pins p ON p.id = dp.pin_id WHERE dp.date = ? AND dp.idx = ?`).get(key, idx);
 
 // Ouvre un salon à deux joueurs et le lance. Rend l'instant où le premier lieu s'ouvre.
-async function startedRoom() {
+async function startedRoom(settings = null) {
   const host = await newPlayer();
   const guest = await newPlayer();
   const code = await live.createRoom(host);
   await live.joinRoom(guest, code);
+  if (settings) await live.setSettings(host, code, settings);
   const at = Date.now();
   await live.startRoom(host, code, at);
   return { host, guest, code, opensAt: at + live.LIVE.countdownMs };
@@ -183,4 +184,50 @@ test('live : le tirage d\'un salon ne consomme aucun lieu de la partie du jour',
     WHERE dp.date = ? AND p.last_used_on = ?`).get(state.date, state.date);
   assert.equal(Number(used.n), 0);
   assert.ok(state.number < 0, 'numéro négatif, hors de la suite des dailies');
+});
+
+test('réglages : la partie du jour par défaut, changés par l\'hôte seul et avant le départ', async () => {
+  const host = await newPlayer();
+  const guest = await newPlayer();
+  const code = await live.createRoom(host);
+  await live.joinRoom(guest, code);
+  assert.deepEqual((await live.roomState(guest, code)).settings, { count: 10, seconds: 30, level: 'mix', theme: 'tous' });
+  await assert.rejects(live.setSettings(guest, code, { count: 5 }), { status: 403 });
+  await assert.rejects(live.setSettings(host, code, { count: 7 }), { status: 400 });
+  await assert.rejects(live.setSettings(host, code, { theme: 'plages' }), { status: 400 });
+  await live.setSettings(host, code, { count: '15' });
+  await live.setSettings(host, code, { seconds: 60 });
+  assert.deepEqual((await live.roomState(guest, code)).settings, { count: 15, seconds: 60, level: 'mix', theme: 'tous' });
+  await live.startRoom(host, code);
+  await assert.rejects(live.setSettings(host, code, { count: 5 }), { status: 409 });
+});
+
+test('réglages : 5 lieux dont un seul bonus, 15 lieux dont 3', async () => {
+  for (const [count, bonus] of [[5, 1], [15, 3]]) {
+    const { host, code, opensAt } = await startedRoom({ count });
+    const { game: state } = await live.roomState(host, code, opensAt);
+    assert.equal(state.total, count);
+    assert.equal(state.total - state.mainCount, bonus);
+    assert.equal(state.maxScore, (count - bonus) * 100 + bonus * 200);
+  }
+});
+
+test('réglages : un thème et une difficulté s\'appliquent à tout le tirage', async () => {
+  const { host, code, opensAt } = await startedRoom({ count: 15, level: 'connus', theme: 'pays' });
+  const { game: state } = await live.roomState(host, code, opensAt);
+  const pins = await db.prepare(`
+    SELECT p.category, p.difficulty FROM daily_pins dp JOIN pins p ON p.id = dp.pin_id WHERE dp.date = ?`).all(state.date);
+  assert.equal(pins.length, 15);
+  assert.ok(pins.every((p) => themeOf(p.category) === 'pays'), 'que des pays');
+  assert.ok(pins.every((p) => Number(p.difficulty) === 1), 'que des pays connus');
+});
+
+test('réglages : 15 secondes par lieu, la jauge et la fermeture suivent', async () => {
+  const { host, code, opensAt } = await startedRoom({ seconds: 15 });
+  const open = await live.roomState(host, code, opensAt + 14000);
+  assert.equal(open.phase, 'play');
+  assert.equal(open.game.speed.limitSeconds, 15);
+  assert.equal(open.game.speed.floorSeconds, 15);
+  const closed = await live.roomState(host, code, opensAt + 17500);
+  assert.equal(closed.phase, 'pause');
 });

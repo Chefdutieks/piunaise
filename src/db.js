@@ -271,6 +271,7 @@ const SCHEMA = `
     game TEXT NOT NULL UNIQUE,
     host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     created_at INTEGER NOT NULL,
+    settings TEXT,
     round INTEGER,
     round_at INTEGER,
     ended_at INTEGER
@@ -308,6 +309,8 @@ const ADDED_COLUMNS = [
   ['guesses', 'speed', 'REAL'],
   // 1 quand le temps s'est écoulé sans punaise posée : le lieu vaut zéro.
   ['guesses', 'missed', 'INTEGER'],
+  // Réglages d'un salon du mode Live, en JSON.
+  ['live_rooms', 'settings', 'TEXT'],
 ];
 for (const [table, column, type] of ADDED_COLUMNS) {
   if (!(await db.hasColumn(table, column))) await db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);

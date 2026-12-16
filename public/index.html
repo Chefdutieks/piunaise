@@ -99,7 +99,7 @@
     <section class="salon" id="live" hidden>
       <div class="salon-entry" id="liveEntry">
         <h1>Jouer en live</h1>
-        <p class="lead">Ouvre un salon et donne son code à tes amis. Vous jouez les mêmes 10 lieux en même temps, et le classement du salon s'affiche après chaque lieu.</p>
+        <p class="lead">Ouvre un salon et donne son code à tes amis. Vous jouez les mêmes lieux en même temps, et le classement du salon s'affiche après chaque lieu.</p>
         <button class="btn primary" id="liveCreate" type="button">Ouvrir un salon</button>
         <form id="liveJoinForm" class="stack" autocomplete="off">
           <label for="liveCodeInput">Code d'un salon</label>
@@ -114,6 +114,8 @@
         <p class="salon-label">Code du salon</p>
         <p class="salon-code" id="liveCode"></p>
         <button class="btn outline" id="liveCopy" type="button">Copier le lien du salon</button>
+        <!-- Réglages de la partie : l'hôte les choisit, les autres les voient. -->
+        <div class="salon-settings" id="liveSettings"></div>
         <ol class="salon-players" id="livePlayers"></ol>
         <p class="lead" id="liveWait"></p>
         <button class="btn primary" id="liveStart" type="button" hidden>Lancer la partie</button>

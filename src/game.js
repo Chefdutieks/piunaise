@@ -15,6 +15,9 @@ export const MAIN_PINS = 7;
 export const BONUS_PINS = 3;
 export const BONUS_MULTIPLIER = 2;
 const TOTAL_PINS = MAIN_PINS + BONUS_PINS;
+// Nombre de bonus d'une partie selon sa taille. Une partie de salon de 5
+// lieux n'en garde qu'un, toutes les autres en ont 3.
+export const bonusCountOf = (total) => (total <= 5 ? 1 : BONUS_PINS);
 const MAX_CUSTOM_PER_DAY = 2;
 // Un pin perso ne revient pas avant ce délai, sinon un petit stock tourne en boucle.
 const CUSTOM_COOLDOWN_DAYS = 20;
@@ -88,12 +91,16 @@ export const SPEED = { graceSeconds: 1, floorSeconds: 30, floor: 0.7, limitSecon
 // réponse comme arrivée hors délai.
 const LATE_GRACE_SECONDS = 3;
 
-export function speedFactor(seconds) {
-  if (seconds <= SPEED.graceSeconds) return 1;
-  if (seconds >= SPEED.floorSeconds) return SPEED.floor;
-  const progress = (seconds - SPEED.graceSeconds) / (SPEED.floorSeconds - SPEED.graceSeconds);
-  return 1 - (1 - SPEED.floor) * progress;
+export function speedFactor(seconds, speed = SPEED) {
+  if (seconds <= speed.graceSeconds) return 1;
+  if (seconds >= speed.floorSeconds) return speed.floor;
+  const progress = (seconds - speed.graceSeconds) / (speed.floorSeconds - speed.graceSeconds);
+  return 1 - (1 - speed.floor) * progress;
 }
+
+// Règle de vitesse d'un salon qui donne limitSeconds par lieu : le score
+// baisse jusqu'à 70 % à la fin du temps, comme dans la partie du jour.
+export const speedFor = (limitSeconds) => ({ ...SPEED, floorSeconds: limitSeconds, limitSeconds });
 
 const precisionOf = (scaleKm) => (scaleKm <= 5 ? 'ville' : scaleKm <= 200 ? 'pays' : 'monde');
 
@@ -189,16 +196,21 @@ export const THEME_QUOTA = [['villes', 5], ['pays', 2], ['sites', 2], ['nature',
 // Les count premières cases d'un dosage, mélangées. S'il en faut moins de
 // 10 (des pins perso prennent des places), les dernières cases sautent : les
 // lieux difficiles pour les niveaux, la nature pour les thèmes.
-function quotaSlots(quota, count, rand) {
+// spread : les cases se répartissent en proportion du dosage au lieu de
+// sauter par la fin. C'est le cas d'une partie de salon, de 5 à 15 lieux.
+function quotaSlots(quota, count, rand, { spread = false } = {}) {
   const slots = quota.flatMap(([key, n]) => Array(n).fill(key));
-  return shuffled(slots.slice(0, count), rand);
+  const picked = spread
+    ? Array.from({ length: count }, (_, i) => slots[Math.floor((i * slots.length) / count)])
+    : slots.slice(0, count);
+  return shuffled(picked, rand);
 }
 
 // Tire count lieux du catalogue en respectant les deux dosages. Chaque case
 // reçoit un thème et un niveau, tirés indépendamment : un jour les deux
 // lieux difficiles sont des villes, un autre un pays et un monument. Dans
 // une case, le choix reste un hasard pur.
-function drawDosed(catalog, rand, taken, count) {
+function drawDosed(catalog, rand, taken, count, { tierQuota = TIER_QUOTA, themeQuota = THEME_QUOTA, spread = false } = {}) {
   const groups = new Map();
   const group = (key) => {
     if (!groups.has(key)) groups.set(key, []);
@@ -210,8 +222,8 @@ function drawDosed(catalog, rand, taken, count) {
     group(theme).push(row);
     group(`:${row.tier}`).push(row);
   }
-  const tiers = quotaSlots(TIER_QUOTA, count, rand);
-  const themes = quotaSlots(THEME_QUOTA, count, rand);
+  const tiers = quotaSlots(tierQuota, count, rand, { spread });
+  const themes = quotaSlots(themeQuota, count, rand, { spread });
   const out = [];
   for (const [i, tier] of tiers.entries()) {
     // Case épuisée : le thème passe avant le niveau, puis tout le catalogue.
@@ -265,6 +277,12 @@ export async function ensureDaily(date) {
   };
   const known = await read();
   if (known.existing && known.have.length >= TOTAL_PINS) return known.existing;
+  // Une partie de salon est tirée une fois pour toutes par ensureLiveGame,
+  // à sa taille : elle ne se complète jamais.
+  if (isLive(date)) {
+    if (known.existing) return known.existing;
+    throw new GameError('Cette partie n\'existe pas.', 404);
+  }
 
   const practice = isThrowaway(date);
   return tx(async () => {
@@ -347,7 +365,7 @@ async function pinsFor(date) {
   if (pinsCache.has(date)) return pinsCache.get(date);
   const epoch = pinsEpoch;
   const rows = await pinsOfDayStmt.all(date);
-  const pins = rows.map((row) => ({ ...row, bonus: row.idx >= rows.length - BONUS_PINS }));
+  const pins = rows.map((row) => ({ ...row, bonus: row.idx >= rows.length - bonusCountOf(rows.length) }));
   if (epoch === pinsEpoch) {
     if (pinsCache.size > 8) pinsCache.clear();
     pinsCache.set(date, pins);
@@ -435,7 +453,7 @@ export async function getState(userId, date, { open = true } = {}) {
     number: daily.number,
     practice: isPractice(date),
     total: pins.length,
-    mainCount: pins.length - BONUS_PINS,
+    mainCount: pins.length - bonusCountOf(pins.length),
     maxScore: pins.reduce((sum, pin) => sum + MAX_POINTS * multiplierOf(pin), 0),
     score: done.reduce((sum, d) => sum + d.points, 0),
     seconds: done.reduce((sum, d) => sum + d.seconds, 0),
@@ -465,7 +483,8 @@ export async function promptOf(date, idx) {
 // Note et range une réponse, sans regarder à quelle partie elle appartient :
 // submitGuess et src/live.js font ce contrôle avant. keepResult : écrit le
 // résultat de la partie au dernier lieu, pour le classement.
-export async function recordGuess(userId, date, idx, lat, lng, { keepResult = false } = {}) {
+// speed : règle de vitesse, celle d'un salon quand son temps par lieu change.
+export async function recordGuess(userId, date, idx, lat, lng, { keepResult = false, speed: rule = SPEED } = {}) {
   if (!Number.isInteger(idx)) throw new GameError('Pin invalide.');
   // lat et lng absents : le temps s'est écoulé sans punaise posée.
   const placed = lat != null && lng != null;
@@ -483,17 +502,17 @@ export async function recordGuess(userId, date, idx, lat, lng, { keepResult = fa
     const shown = await shownStmt.get(userId, date, idx);
     if (!shown) throw new GameError('Ce lieu n\'est pas encore ouvert.', 409);
     const elapsed = Math.max(0, (Date.now() - shown.shown_at) / 1000);
-    const seconds = Math.min(SPEED.limitSeconds, elapsed);
+    const seconds = Math.min(rule.limitSeconds, elapsed);
     // Une réponse sans punaise, ou arrivée bien après la fin du temps, vaut
     // zéro. Le navigateur envoie la punaise posée dès que le temps s'arrête :
     // un envoi tardif vient d'un onglet resté ouvert, ou d'une triche.
-    if (!placed || elapsed > SPEED.limitSeconds + LATE_GRACE_SECONDS) {
+    if (!placed || elapsed > rule.limitSeconds + LATE_GRACE_SECONDS) {
       await insertGuessStmt.run(userId, date, idx, 0, 0, 0, 0, seconds, 0, 1, now());
     } else {
       // distKm (affiché au joueur) va jusqu'au centre du lieu. Le score, lui,
       // dépend de la distance au bord de la zone.
       const distKm = haversineKm(lat, lng, pin.lat, pin.lng);
-      const speed = speedFactor(seconds);
+      const speed = speedFactor(seconds, rule);
       const points = Math.round(scoreFor(outsideZoneKm(pin, lat, lng), 0, pin.scale_km) * speed) * multiplierOf(pin);
       await insertGuessStmt.run(userId, date, idx, lat, lng, distKm, points, seconds, speed, 0, now());
     }
@@ -502,6 +521,36 @@ export async function recordGuess(userId, date, idx, lat, lng, { keepResult = fa
     const totals = await totalsStmt.get(userId, date);
     await saveResultStmt.run(userId, date, totals.score, totals.seconds, now());
     return true;
+  });
+}
+
+// Dosages d'une partie de salon. level : mix (le dosage du jour), connus ou
+// difficiles. theme : tous, ou un thème de THEME_QUOTA.
+const LIVE_TIERS = { mix: TIER_QUOTA, connus: [[1, 1]], difficiles: [[3, 1]] };
+
+// Tire la partie d'un salon selon ses réglages. Comme une partie d'essai,
+// elle pioche dans tout le catalogue et ne consomme aucun lieu. Un thème
+// choisi s'applique à tous les lieux, même quand une difficulté s'épuise.
+export async function ensureLiveGame(key, { count, level, theme }) {
+  if (!isLive(key)) throw new GameError('Clé de salon invalide.');
+  return tx(async () => {
+    const existing = await getDailyStmt.get(key);
+    if (existing) return existing;
+    const rand = rngFor(key);
+    const rows = (await catalogStmt.all()).map((row) => ({ ...row, last_used_on: null }));
+    const catalog = theme === 'tous' ? rows : rows.filter((row) => themeOf(row.category) === theme);
+    const picks = drawDosed(catalog, rand, new Set(), count, {
+      tierQuota: LIVE_TIERS[level] ?? TIER_QUOTA,
+      themeQuota: theme === 'tous' ? THEME_QUOTA : [[theme, 1]],
+      spread: true,
+    });
+    if (picks.length < count) throw new GameError('Pas assez de lieux pour ces réglages. Change le thème ou la difficulté.', 409);
+    const daily = { date: key, number: Math.min(0, (await firstNumberStmt.get()).n) - 1 };
+    await insertDailyStmt.run(daily.date, daily.number, now());
+    for (const [i, id] of picks.entries()) await insertDailyPinStmt.run(key, i, id);
+    pinsEpoch += 1;
+    pinsCache.delete(key);
+    return daily;
   });
 }
 
