@@ -47,6 +47,22 @@ npm test
 - La carte montre les aires urbaines et les grands axes à partir du zoom 4, avec une légende.
 - Le classement départage les ex æquo par le temps total, mesuré par le serveur.
 
+## Mode France
+
+La page d'accueil propose deux modes. Classique est la partie décrite plus haut. France est une partie quotidienne à part : elle ne change ni le tirage ni le score de la partie Classique.
+
+- Mêmes règles que Classique : 10 lieux, la même partie pour tous, 30 secondes par lieu, les 3 derniers sans frontières et comptés double.
+- Tous les lieux sont en France métropolitaine, Corse comprise. La carte est cadrée sur la France et ne peut pas en sortir.
+- Une partie compte 5 villes, 2 régions ou départements, 2 monuments ou sites et 1 lieu de nature (`FRANCE_THEMES` dans `src/france.js`). Les niveaux suivent Classique : 4 connus, 4 moyens, 2 difficiles.
+- Il reste 37 points sur 100 à 100 km du bord de la zone. Une région ou un département se joue sur son contour, et les points baissent deux fois plus vite hors de ses limites.
+- Le score plein tient dans 5 km autour d'une ville et 3 km autour d'un monument. Un lieu étendu garde son contour ou son ovale.
+- Sous le nom du lieu, le jeu n'affiche pas la région : à l'échelle de la France, elle donnerait la réponse.
+- Une ville est connue au-delà de 140 000 habitants, moyenne au-delà de 40 000 ou si elle est très lue sur Wikipédia, difficile sinon. Les 13 régions sont connues. Les départements sont difficiles, sauf une trentaine listés à la main (`KNOWN_DEPARTEMENTS` dans `scripts/build-france.mjs`).
+- Une ville à moins de 12 km d'une ville plus peuplée ne se joue pas, ni les monuments de Paris : cliquer sur la grande voisine suffirait.
+- Le mode France a son onglet au classement. Il n'a ni partie d'essai ni stats par thème.
+
+Les lieux tiennent dans `catalog/france.json`, que `npm run france` régénère à partir du catalogue mondial et des contours des régions et départements de l'IGN (Admin Express, Licence Ouverte), mis en GeoJSON par le projet france-geojson.
+
 ## Comptes
 
 - Sans compte, le joueur choisit un pseudo. Sa progression est liée à son navigateur.
@@ -110,6 +126,7 @@ Le constructeur accepte six options pour ne refaire qu'une partie du travail :
 | `src/rum.js` | Contrôle des mesures envoyées par la page |
 | `src/leaderboard.js` | Classements jour, 7 jours, général |
 | `src/stats.js` | Statistiques par thème et classement par thème |
+| `src/france.js` | Mode France : lieux, tirage, score, classement |
 | `src/shape.js` | Distance d'un point au contour d'un lieu |
 | `src/admin.js` | Pins perso |
 | `src/tiles.js` | Cache des tuiles de carte |

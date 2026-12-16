@@ -88,7 +88,7 @@ export function speedFactor(seconds) {
   return 1 - (1 - SPEED.floor) * progress;
 }
 
-const precisionOf = (scaleKm) => (scaleKm <= 5 ? 'ville' : scaleKm <= 200 ? 'pays' : 'monde');
+export const precisionOf = (scaleKm) => (scaleKm <= 5 ? 'ville' : scaleKm <= 200 ? 'pays' : 'monde');
 
 // Zone de score plein d'un pin : un cercle pour un lieu ponctuel, un ovale
 // orienté pour un lieu étendu. rotDeg est l'angle du grand axe, 0 = est-ouest.
@@ -141,7 +141,7 @@ export function outsideZoneKm(pin, lat, lng) {
 // ---- Tirage de la daily --------------------------------------------------
 
 // Générateur pseudo-aléatoire déterministe : même clé, même tirage.
-function rngFor(key) {
+export function rngFor(key) {
   const digest = createHash('sha256').update(`${dailySeed()}:${key}`).digest();
   let state = digest.readUInt32LE(0);
   return () => {
@@ -152,7 +152,7 @@ function rngFor(key) {
   };
 }
 
-function shuffled(items, rand) {
+export function shuffled(items, rand) {
   const out = [...items];
   for (let i = out.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
@@ -190,21 +190,22 @@ function quotaSlots(quota, count, rand) {
 // Tire count lieux du catalogue en respectant les deux dosages. Chaque case
 // reçoit un thème et un niveau, tirés indépendamment : un jour les deux
 // lieux difficiles sont des villes, un autre un pays et un monument. Dans
-// une case, le choix reste un hasard pur.
-function drawDosed(catalog, rand, taken, count) {
+// une case, le choix reste un hasard pur. Le mode France passe ses propres
+// thèmes : themes est son dosage, themeOfRow range chacun de ses lieux.
+export function drawDosed(catalog, rand, taken, count, { themes: themeQuota = THEME_QUOTA, themeOfRow = (row) => themeOf(row.category) } = {}) {
   const groups = new Map();
   const group = (key) => {
     if (!groups.has(key)) groups.set(key, []);
     return groups.get(key);
   };
   for (const row of catalog) {
-    const theme = themeOf(row.category);
+    const theme = themeOfRow(row);
     group(`${theme}:${row.tier}`).push(row);
     group(theme).push(row);
     group(`:${row.tier}`).push(row);
   }
   const tiers = quotaSlots(TIER_QUOTA, count, rand);
-  const themes = quotaSlots(THEME_QUOTA, count, rand);
+  const themes = quotaSlots(themeQuota, count, rand);
   const out = [];
   for (const [i, tier] of tiers.entries()) {
     // Case épuisée : le thème passe avant le niveau, puis tout le catalogue.
@@ -366,7 +367,7 @@ const prompt = (pin) => ({
 // le plus proche et sa distance. C'est ce bord que la carte relie à la
 // réponse : viser le Burkina Faso depuis le Mali se mesure à la frontière,
 // pas au centre du pays.
-function landing(pin, guess) {
+export function landing(pin, guess) {
   if (guess.missed) return { bullseye: false, edge: null };
   const rings = ringsOf(pin);
   if (!rings) return { bullseye: outsideZoneKm(pin, guess.lat, guess.lng) === 0, edge: null };

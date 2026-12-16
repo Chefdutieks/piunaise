@@ -17,6 +17,13 @@ const app = {
   attribution: '',
   adminStyleUrl: null,
   daily: null,
+  // Mode de la partie affichée : classique, ou france. startMode est celui
+  // que montre la page d'accueil.
+  mode: 'classique',
+  startMode: 'classique',
+  // Cadre de la carte en mode France, [[ouest, sud], [est, nord]]. Vide en
+  // partie Classique, où la carte montre le monde.
+  frame: null,
   phase: 'idle',        // idle | guess | reveal | finished
   busy: false,
   map: null,
@@ -126,6 +133,9 @@ function fmtDuration(seconds) {
 const fmtPoints = (points) => `${number.format(points)} ${points > 1 ? 'pts' : 'pt'}`;
 
 const fmtDate = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+// Vrai quand la partie affichée est celle du mode France.
+const inFrance = () => app.mode === 'france';
 
 // ---- Paliers ---------------------------------------------------------------
 
@@ -547,6 +557,30 @@ const zoneRing = (center, zone) => (zone.aKm === zone.bKm ? circleRing(center, z
 const worldView = () => ({ center: [10, 25], zoom: window.innerWidth < 640 ? 0.3 : 1.2 });
 const resetView = (map) => map.jumpTo(worldView());
 
+// Cadre du mode France : la carte s'y pose, puis ne peut plus en sortir ni
+// dézoomer au-delà. Sans cadre, la carte redevient libre.
+let frameStage = 0;
+function setFrame(map, frame, duration = 0) {
+  const stage = ++frameStage;
+  map.setMaxBounds(null);
+  map.setMinZoom(0);
+  if (!frame) return;
+  map.fitBounds(frame, { padding: 8, duration });
+  const lock = () => {
+    if (stage !== frameStage) return;
+    map.setMinZoom(map.getZoom());
+    map.setMaxBounds(map.getBounds());
+  };
+  if (duration === 0) lock();
+  else map.once('moveend', lock);
+}
+
+// Vue de départ de la partie : le monde, ou la France en mode France.
+function homeView(map, duration = 0) {
+  setFrame(map, app.frame, duration);
+  if (!app.frame) resetView(map);
+}
+
 // Vitesse du zoom. Les réglages d'origine de MapLibre demandent une
 // quarantaine de crans de molette pour aller du monde à une ville, alors que
 // le joueur n'a que 30 secondes. Chaque valeur est un zoom par pixel défilé.
@@ -961,7 +995,7 @@ function renderPrompt() {
     // Un bonus se joue sur une carte sans aucune frontière.
     setBorders(!pin.bonus);
     app.map.cooperativeGestures.disable();
-    resetView(app.map);
+    homeView(app.map);
   });
   timeMap('lieu_pret');
   setLegend({ borders: !pin.bonus, zone: false });
@@ -1212,7 +1246,7 @@ async function submitGuess({ timeUp = false } = {}) {
   // wrap() ramène la longitude entre -180 et 180 si la carte a été déroulée.
   const pos = app.draft ? app.draft.getLngLat().wrap() : null;
   try {
-    app.daily = await api('/api/guess', {
+    app.daily = await api(inFrance() ? '/api/france' : '/api/guess', {
       method: 'POST',
       body: { date: app.daily.date, idx: app.daily.done.length, ...(pos ? { lat: pos.lat, lng: pos.lng } : {}) },
     });
@@ -1257,9 +1291,10 @@ function renderFinished() {
   $('hero').hidden = false;
   $('recap').hidden = false;
 
+  const france = inFrance();
   $('heroLabel').textContent = daily.practice
     ? 'Partie d\'essai, hors classement'
-    : `Piùnaise n°${daily.number}, ${fmtDate(daily.date)}`;
+    : `${france ? 'Piùnaise France' : 'Piùnaise'} n°${daily.number}, ${fmtDate(daily.date)}`;
   $('heroScore').textContent = number.format(daily.score);
   $('heroMax').textContent = ` / ${number.format(daily.maxScore)}`;
   $('heroMeta').textContent = `Terminée en ${fmtDuration(daily.seconds)}`;
@@ -1267,10 +1302,16 @@ function renderFinished() {
   $('shareBtn').hidden = daily.practice;
   $('heroBoard').hidden = daily.practice;
   $('backBtn').hidden = !daily.practice;
+  // Le mode France n'a ni stats par thème ni partie d'essai. Chaque mode
+  // mène à l'autre.
+  $('heroStats').hidden = france;
+  $('replayBtn').hidden = france;
+  $('otherModeBtn').hidden = daily.practice;
+  $('otherModeBtn').textContent = france ? 'Jouer la partie Classique' : 'Jouer le mode France';
   // Un invité vient de marquer un score qui ne vit que sur ce navigateur.
   $('heroSignin').hidden = !(app.me.kind === 'guest' && app.providers.length > 0);
   if (!daily.practice) {
-    api('/api/leaderboard?scope=day').then((board) => {
+    api(`/api/leaderboard?scope=${france ? 'france' : 'day'}`).then((board) => {
       const mine = board.rows.find((r) => r.me);
       if (mine) $('heroMeta').textContent = `Terminée en ${fmtDuration(daily.seconds)}, ${ordinal(mine.rank)} sur ${board.rows.length} aujourd'hui`;
     }).catch(() => {});
@@ -1300,7 +1341,7 @@ function renderFinished() {
     app.map.resize();
     setBorders(true);
     drawPairs(pairs);
-    resetView(app.map);
+    homeView(app.map);
     // L'écran de fin défile : la molette et le doigt font défiler la page,
     // et la carte se zoome avec Ctrl + molette ou deux doigts.
     app.map.cooperativeGestures.enable();
@@ -1316,11 +1357,11 @@ function tickCountdown() {
   if (left === 0) {
     // Minuit passé : la nouvelle daily prend la place, même en partie
     // d'essai. Elle attend sur la page d'accueil que le joueur la lance.
-    enterDaily().catch(() => {});
+    enterMode(app.mode).catch(() => {});
     return;
   }
   const part = (n) => String(n).padStart(2, '0');
-  $('countdown').textContent = `Prochaine daily dans ${part(Math.floor(left / 3600))}:${part(Math.floor((left % 3600) / 60))}:${part(left % 60)}`;
+  $('countdown').textContent = `${inFrance() ? 'Prochaine partie France' : 'Prochaine daily'} dans ${part(Math.floor(left / 3600))}:${part(Math.floor((left % 3600) / 60))}:${part(left % 60)}`;
 }
 
 // Affiche l'état reçu du serveur : la question en cours ou l'écran de fin.
@@ -1341,6 +1382,10 @@ function showState(state) {
 
 // Recharge la partie en cours : la partie d'essai ouverte, sinon la daily.
 async function loadDaily() {
+  if (inFrance()) {
+    showState(await api('/api/france'));
+    return;
+  }
   const query = app.practiceKey ? `?partie=${encodeURIComponent(app.practiceKey)}` : '';
   showState(await api(`/api/daily${query}`));
 }
@@ -1351,6 +1396,8 @@ async function openPractice() {
   const state = await api('/api/practice', { method: 'POST', body: {} });
   // Une relecture de l'aperçu encore en route ne doit plus rien afficher.
   dailyEntry += 1;
+  app.mode = 'classique';
+  app.frame = null;
   app.practiceKey = state.date;
   show('game');
   showState(state);
@@ -1377,7 +1424,7 @@ async function copyResult() {
   const { daily } = app;
   report('partage');
   const text = [
-    `Piùnaise n°${daily.number}, ${daily.score}/${daily.maxScore}`,
+    `${inFrance() ? 'Piùnaise France' : 'Piùnaise'} n°${daily.number}, ${daily.score}/${daily.maxScore}`,
     // Les 10 lieux, puis les 3 bonus après un espace.
     [daily.done.slice(0, daily.mainCount), daily.done.slice(daily.mainCount)]
       .map((group) => group.map((item) => SQUARES[tierOf(item)]).join(''))
@@ -1410,11 +1457,13 @@ const BOARD_COLUMNS = {
     ['Total', (r) => number.format(r.total), true], ['Parties', (r) => r.games], ['Moyenne', (r) => number.format(r.average)],
     ['Record', (r) => number.format(r.best)], ['Série', (r) => (r.streak ? `${r.streak} j` : '–')],
   ],
+  france: [['Score', (r) => number.format(r.score), true], ['Temps', (r) => fmtDuration(r.seconds)]],
 };
 const BOARD_EMPTY = {
   day: 'Personne n\'a encore terminé la daily du jour.',
   week: 'Aucune partie terminée ces 7 derniers jours.',
   all: 'Aucune partie terminée pour l\'instant.',
+  france: 'Personne n\'a encore terminé la partie France du jour.',
 };
 
 async function loadBoard(scope) {
@@ -2096,6 +2145,20 @@ function whenDrawn(run) {
 // charge ici, avant que le chrono du premier lieu ne compte. hublot_pret
 // mesure, une fois par visite, l'attente du joueur devant le hublot : du sas
 // affiché à la carte dessinée dedans.
+// En mode France, la carte se pose sur la France au centre du hublot. Le
+// hublot est un rond : la France tient dans le carré inscrit, d'où la marge.
+function framePorthole() {
+  setFrame(app.map, null);
+  const hole = $('startPorthole').getBoundingClientRect();
+  const box = app.map.getContainer().getBoundingClientRect();
+  const inset = hole.width * 0.15;
+  const side = (value) => Math.max(0, value + inset);
+  app.map.fitBounds(app.frame, {
+    padding: { left: side(hole.left - box.left), top: side(hole.top - box.top), right: side(box.right - hole.right), bottom: side(box.bottom - hole.bottom) },
+    duration: 0,
+  });
+}
+
 let portholeTimed = false;
 function showAirlockMap() {
   airlockOpen = true;
@@ -2108,19 +2171,31 @@ function showAirlockMap() {
     if (!airlockOpen) return;
     app.map.resize();
     // Sas déjà affiché et relu au retour sur l'onglet : la carte continue.
-    if (drifting) return;
+    // Le passage au mode France arrête le tour du monde.
+    if (drifting && !app.frame) return;
+    if (drifting) {
+      drifting = false;
+      app.map.stop();
+    }
     drawPairs([]);
     setBorders(true);
-    resetView(app.map);
+    if (app.frame) framePorthole();
+    else homeView(app.map);
     // Avant startDrift : une carte qui tourne ne se repose plus.
     if (inPorthole) whenDrawn(inPorthole);
-    startDrift();
+    // La France reste posée dans le hublot : son cadre ne la laisse pas glisser.
+    if (!app.frame) startDrift();
   });
 }
 
 // Page d'accueil : où en est la partie du jour, et le bouton qui la lance.
 function renderStart(state) {
   const limit = state.speed.limitSeconds;
+  const france = state.mode === 'france';
+  paintModes();
+  // Le mode France n'a pas de partie d'essai.
+  $('startPracticeBtn').hidden = france;
+  $('startPracticeNote').hidden = france;
   const begun = state.done.length > 0 || Boolean(state.running);
   const date = fmtDate(state.date);
   // Sans cela, le compte à rebours d'une partie finie la veille tournerait
@@ -2131,7 +2206,9 @@ function renderStart(state) {
   $('startTitle').textContent = date[0].toUpperCase() + date.slice(1);
   $('startLead').textContent = begun
     ? `Tu en es au lieu ${state.done.length + 1} sur ${state.total}, avec ${fmtPoints(state.score)}.`
-    : `${state.total} lieux à placer, ${limit} secondes pour chacun.`;
+    : france
+      ? `${state.total} lieux de France à placer, ${limit} secondes pour chacun.`
+      : `${state.total} lieux à placer, ${limit} secondes pour chacun.`;
   $('startBtn').textContent = begun ? 'Reprendre la partie' : 'Commencer la partie';
   // Un lieu resté ouvert au-delà de la limite est perdu : le dire avant que
   // le joueur ne le découvre en appuyant.
@@ -2143,9 +2220,10 @@ function renderStart(state) {
 
   // Où en sont les autres joueurs aujourd'hui.
   const { players, leader } = state.board;
+  const which = france ? 'la partie France du jour' : 'la partie du jour';
   $('startBoard').textContent = players === 0
-    ? 'Personne n\'a encore terminé la partie du jour.'
-    : `${players} ${players > 1 ? 'joueurs ont' : 'joueur a'} terminé la partie du jour. ${leader.pseudo} mène avec ${fmtPoints(leader.score)}.`;
+    ? `Personne n'a encore terminé ${which}.`
+    : `${players} ${players > 1 ? 'joueurs ont' : 'joueur a'} terminé ${which}. ${leader.pseudo} mène avec ${fmtPoints(leader.score)}.`;
   // Après les textes : leur hauteur décide de la place du hublot.
   showAirlockMap();
 }
@@ -2160,6 +2238,9 @@ async function enterDaily() {
   const entry = dailyEntry;
   renderAccountChip();
   app.practiceKey = null;
+  app.mode = 'classique';
+  app.startMode = 'classique';
+  app.frame = null;
   const state = await api('/api/daily?apercu=1');
   // Le joueur a lancé la partie pendant l'appel : sa demande passe devant.
   if (entry !== dailyEntry) return;
@@ -2172,6 +2253,37 @@ async function enterDaily() {
     show('start');
     renderStart(state);
   }
+}
+
+// Entrée dans la partie France du jour, sur le même principe : l'aperçu
+// d'abord, la page d'accueil tant que la partie n'est pas lancée.
+async function enterFrance() {
+  warmMap();
+  dailyEntry += 1;
+  const entry = dailyEntry;
+  renderAccountChip();
+  app.practiceKey = null;
+  app.mode = 'france';
+  app.startMode = 'france';
+  const state = await api('/api/france?apercu=1');
+  if (entry !== dailyEntry) return;
+  app.frame = state.frame;
+  if (state.finished) {
+    show('game');
+    showState(state);
+  } else if (state.running && state.running.elapsedSeconds < state.speed.limitSeconds) {
+    await showGame();
+  } else {
+    show('start');
+    renderStart(state);
+  }
+}
+
+const enterMode = (mode = app.startMode) => (mode === 'france' ? enterFrance() : enterDaily());
+
+// Pastilles du choix de mode, sur la page d'accueil.
+function paintModes() {
+  for (const tab of document.querySelectorAll('.mode[data-mode]')) tab.setAttribute('aria-selected', String(tab.dataset.mode === app.startMode));
 }
 
 // Le joueur quitte le sas pour une partie. Le hublot s'ouvre sur toute la
@@ -2189,7 +2301,7 @@ async function leaveAirlock(open) {
   if (!reducedMotion()) {
     $('start').classList.add('opening');
     $('game').classList.add('opening');
-    onMap(() => app.map.easeTo({ ...worldView(), duration: OPENING_MS }));
+    onMap(() => (app.frame ? homeView(app.map, OPENING_MS) : app.map.easeTo({ ...worldView(), duration: OPENING_MS })));
     await new Promise((resolve) => { setTimeout(resolve, OPENING_MS); });
   }
   try {
@@ -2199,7 +2311,7 @@ async function leaveAirlock(open) {
     // Le sas revient, relu sur le serveur si celui-ci répond.
     show('start');
     showAirlockMap();
-    enterDaily().catch(() => {});
+    enterMode().catch(() => {});
   } finally {
     $('start').classList.remove('opening');
     $('game').classList.remove('opening');
@@ -2233,7 +2345,14 @@ async function route() {
 function wire() {
   $('primary').addEventListener('click', onPrimary);
   $('shareBtn').addEventListener('click', copyResult);
-  $('heroBoard').addEventListener('click', () => openBoard());
+  $('heroBoard').addEventListener('click', () => openBoard(inFrance() ? 'france' : undefined));
+  $('otherModeBtn').addEventListener('click', () => enterMode(inFrance() ? 'classique' : 'france').catch((err) => toast(err.message)));
+  for (const tab of document.querySelectorAll('.mode[data-mode]')) {
+    tab.addEventListener('click', () => {
+      if (tab.dataset.mode === app.startMode || leavingAirlock) return;
+      enterMode(tab.dataset.mode).catch((err) => toast(err.message));
+    });
+  }
   $('heroStats').addEventListener('click', () => openBoard('stats'));
   $('replayBtn').addEventListener('click', startPractice);
   $('heroSignin').addEventListener('click', openAccount);
@@ -2303,12 +2422,12 @@ function wire() {
     if (document.hidden) endSequence();
     if (document.hidden || app.busy) return;
     if (!$('start').hidden) {
-      enterDaily().catch(() => {});
+      enterMode().catch(() => {});
       return;
     }
     if ($('game').hidden || !app.daily) return;
     api('/api/me').then((me) => {
-      if (!app.daily.practice && me.today !== app.daily.date) enterDaily().catch(() => {});
+      if (!app.daily.practice && me.today !== app.daily.date) enterMode(app.mode).catch(() => {});
     }).catch(() => {});
   });
 }

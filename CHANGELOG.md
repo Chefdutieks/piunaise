@@ -4,6 +4,17 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
+## [Non publié]
+
+### Ajouté
+
+- Un deuxième mode de jeu, France. La partie d'origine s'appelle désormais Classique, et la page d'accueil propose les deux.
+- Le mode France reprend les règles de Classique : 10 lieux par jour, la même partie pour tous, 30 secondes par lieu, 3 bonus sans frontières qui comptent double. Tous les lieux sont en France métropolitaine.
+- Une partie France compte 5 villes, 2 régions ou départements, 2 monuments ou sites et 1 lieu de nature. 313 lieux en tout, dont les 13 régions et 95 départements.
+- La carte du mode France est cadrée sur la France et ne peut pas en sortir.
+- Le score suit l'échelle de la France : il reste 37 points sur 100 à 100 km du bord de la zone, 50 km pour une région ou un département.
+- Le mode France a son onglet au classement et son résultat à copier. L'écran de résultat de chaque mode mène à l'autre.
+
 ## [0.5.3] - 2026-12-02
 
 ### Corrigé
