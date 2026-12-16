@@ -22,7 +22,7 @@ const app = {
   mode: 'classique',
   startMode: 'classique',
   // Cadre de la carte en mode France, [[ouest, sud], [est, nord]]. Vide en
-  // partie Classique, où la carte montre le monde.
+  // partie Monde, où la carte montre le monde entier.
   frame: null,
   phase: 'idle',        // idle | guess | reveal | finished
   busy: false,
@@ -437,23 +437,12 @@ function gameStyle() {
         id: 'villes-monde',
         type: 'circle',
         source: 'villes',
-        maxzoom: 6.5,
+        maxzoom: CITY_DOTS.world.maxzoom,
         paint: {
           // Vu de loin, un point d'un pixel doit trancher sur la terre claire.
           'circle-color': ['interpolate', ['linear'], ['zoom'], 0, cityFar, 5, urban],
-          'circle-radius': ['interpolate', ['exponential', 1.4], ['zoom'],
-            0, ['match', ['get', 'c'], 5, 1.7, 4, 1.2, 3, 0.9, 2, 0.8, 0.7],
-            3, ['match', ['get', 'c'], 5, 3.4, 4, 2.3, 3, 1.6, 2, 1.2, 1],
-            6, ['match', ['get', 'c'], 5, 7, 4, 4.8, 3, 3.2, 2, 2.2, 1.6]],
-          // Vue du monde : les métropoles et les grandes villes seulement.
-          // Les villes moyennes entrent vers le zoom 2, les petites vers 4.
-          'circle-opacity': ['interpolate', ['linear'], ['zoom'],
-            1.4, ['match', ['get', 'c'], [4, 5], 1, 0],
-            2.4, ['match', ['get', 'c'], [3, 4, 5], 1, 0],
-            3.6, ['match', ['get', 'c'], 1, 0, 1],
-            4.6, 1,
-            5.5, 1,
-            6.5, 0],
+          'circle-radius': CITY_DOTS.world.radius,
+          'circle-opacity': CITY_DOTS.world.opacity,
         },
       },
       // Aires urbaines, visibles dès le zoom 4 où elles forment des taches.
@@ -485,7 +474,7 @@ function gameStyle() {
           'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 4.5, 1, 7, 0],
         },
       },
-      line('cours-eau', 'waterway', isLine, '#bddcec', width(8, 0.6, 14, 2.5), { minzoom: 7 }),
+      line('cours-eau', 'waterway', isLine, '#bddcec', RIVERS_WIDTH.world, { minzoom: RIVERS_MINZOOM.world }),
       fill('batiments', 'building', null, '#d5c9b8', { minzoom: 14 }),
       line('rues', 'transportation', roads('minor', 'service', 'track', 'path'), '#ffffff', width(12, 0.6, 18, 10), { minzoom: 12 }),
       line('routes-bord', 'transportation', roads('secondary', 'tertiary'), '#d2ccc0', width(9, 1, 12, 2.6, 18, 14), { minzoom: 9 }),
@@ -500,6 +489,61 @@ function gameStyle() {
       toggled(line('pays', 'boundary', landBorder(2), border, width(0, 0.7, 6, 1.4, 12, 2.2))),
     ],
   };
+}
+
+// Points des villes, réglés pour la vue du monde ou pour la carte de France.
+// Monde : les métropoles et les grandes villes seulement. Les villes moyennes
+// entrent vers le zoom 2, les petites vers 4, et les points s'effacent vers 6
+// quand les aires urbaines des tuiles prennent le relais.
+// France : la carte s'ouvre vers le zoom 5, où un point de petite ville ne
+// faisait qu'un pixel. Les points y sont deux fois plus gros et restent
+// jusqu'au zoom 8, le temps que les aires urbaines deviennent lisibles.
+const CITY_DOTS = {
+  world: {
+    maxzoom: 6.5,
+    radius: ['interpolate', ['exponential', 1.4], ['zoom'],
+      0, ['match', ['get', 'c'], 5, 1.7, 4, 1.2, 3, 0.9, 2, 0.8, 0.7],
+      3, ['match', ['get', 'c'], 5, 3.4, 4, 2.3, 3, 1.6, 2, 1.2, 1],
+      6, ['match', ['get', 'c'], 5, 7, 4, 4.8, 3, 3.2, 2, 2.2, 1.6]],
+    opacity: ['interpolate', ['linear'], ['zoom'],
+      1.4, ['match', ['get', 'c'], [4, 5], 1, 0],
+      2.4, ['match', ['get', 'c'], [3, 4, 5], 1, 0],
+      3.6, ['match', ['get', 'c'], 1, 0, 1],
+      4.6, 1,
+      5.5, 1,
+      6.5, 0],
+  },
+  france: {
+    maxzoom: 8.5,
+    radius: ['interpolate', ['exponential', 1.4], ['zoom'],
+      4, ['match', ['get', 'c'], 5, 6.5, 4, 4.6, 3, 3.4, 2, 2.6, 2.2],
+      6, ['match', ['get', 'c'], 5, 9, 4, 6.4, 3, 4.6, 2, 3.6, 3],
+      8, ['match', ['get', 'c'], 5, 12, 4, 8.5, 3, 6, 2, 4.8, 4]],
+    opacity: ['interpolate', ['linear'], ['zoom'], 7.5, 1, 8.5, 0],
+  },
+};
+// Rivières : dès le zoom 5 en mode France, où la Loire ou le Rhône aident à
+// se repérer, au zoom 7 sinon.
+// Sur la carte de France, un trait plus épais : à 0,6 pixel, la Loire ne se
+// voyait pas.
+const RIVERS_MINZOOM = { world: 7, france: 5 };
+const RIVERS_WIDTH = {
+  world: ['interpolate', ['exponential', 1.5], ['zoom'], 8, 0.6, 14, 2.5],
+  france: ['interpolate', ['exponential', 1.5], ['zoom'], 5, 1.1, 8, 1.4, 14, 2.5],
+};
+
+// Règle la carte pour le monde ou pour la France. Rien ne change si la carte
+// est déjà réglée : chaque réglage redessine la carte.
+let mapDetail = 'world';
+function setMapDetail(map, detail) {
+  if (detail === mapDetail) return;
+  mapDetail = detail;
+  const dots = CITY_DOTS[detail];
+  map.setLayerZoomRange('villes-monde', 0, dots.maxzoom);
+  map.setPaintProperty('villes-monde', 'circle-radius', dots.radius);
+  map.setPaintProperty('villes-monde', 'circle-opacity', dots.opacity);
+  map.setLayerZoomRange('cours-eau', RIVERS_MINZOOM[detail], 24);
+  map.setPaintProperty('cours-eau', 'line-width', RIVERS_WIDTH[detail]);
 }
 
 // Les couches de frontières, masquées pendant les lieux bonus.
@@ -577,6 +621,7 @@ function setFrame(map, frame, duration = 0) {
 
 // Vue de départ de la partie : le monde, ou la France en mode France.
 function homeView(map, duration = 0) {
+  setMapDetail(map, app.frame ? 'france' : 'world');
   setFrame(map, app.frame, duration);
   if (!app.frame) resetView(map);
 }
@@ -1307,7 +1352,7 @@ function renderFinished() {
   $('heroStats').hidden = france;
   $('replayBtn').hidden = france;
   $('otherModeBtn').hidden = daily.practice;
-  $('otherModeBtn').textContent = france ? 'Jouer la partie Classique' : 'Jouer le mode France';
+  $('otherModeBtn').textContent = france ? 'Jouer la partie Monde' : 'Jouer la partie France';
   // Un invité vient de marquer un score qui ne vit que sur ce navigateur.
   $('heroSignin').hidden = !(app.me.kind === 'guest' && app.providers.length > 0);
   if (!daily.practice) {
@@ -2148,6 +2193,7 @@ function whenDrawn(run) {
 // En mode France, la carte se pose sur la France au centre du hublot. Le
 // hublot est un rond : la France tient dans le carré inscrit, d'où la marge.
 function framePorthole() {
+  setMapDetail(app.map, 'france');
   setFrame(app.map, null);
   const hole = $('startPorthole').getBoundingClientRect();
   const box = app.map.getContainer().getBoundingClientRect();

@@ -49,11 +49,12 @@ npm test
 
 ## Mode France
 
-La page d'accueil propose deux modes. Classique est la partie décrite plus haut. France est une partie quotidienne à part : elle ne change ni le tirage ni le score de la partie Classique.
+La page d'accueil propose deux modes. Monde est la partie décrite plus haut. France est une partie quotidienne à part : elle ne change ni le tirage ni le score de la partie Monde.
 
-- Mêmes règles que Classique : 10 lieux, la même partie pour tous, 30 secondes par lieu, les 3 derniers sans frontières et comptés double.
+- Mêmes règles que Monde : 10 lieux, la même partie pour tous, 30 secondes par lieu, les 3 derniers sans frontières et comptés double.
 - Tous les lieux sont en France métropolitaine, Corse comprise. La carte est cadrée sur la France et ne peut pas en sortir.
-- Une partie compte 5 villes, 2 régions ou départements, 2 monuments ou sites et 1 lieu de nature (`FRANCE_THEMES` dans `src/france.js`). Les niveaux suivent Classique : 4 connus, 4 moyens, 2 difficiles.
+- La carte de France montre les villes en points deux fois plus gros que sur la carte du monde, jusqu'au zoom 8, et les rivières dès le zoom 5 (`CITY_DOTS` et `RIVERS_MINZOOM` dans `public/app.js`).
+- Une partie compte 5 villes, 2 régions ou départements, 2 monuments ou sites et 1 lieu de nature (`FRANCE_THEMES` dans `src/france.js`). Les niveaux suivent Monde : 4 connus, 4 moyens, 2 difficiles.
 - Il reste 37 points sur 100 à 100 km du bord de la zone. Une région ou un département se joue sur son contour, et les points baissent deux fois plus vite hors de ses limites.
 - Une ville se joue sur le contour de sa commune, tracé par l'IGN : cliquer n'importe où dans la commune vaut le score plein. Les communes vont de 4 km² pour le Mont-Saint-Michel à 752 km² pour Arles, qui couvre une bonne part de la Camargue.
 - Un monument a un score plein dans 3 km. Un lieu étendu garde son contour ou son ovale.
