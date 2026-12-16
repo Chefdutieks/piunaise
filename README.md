@@ -49,7 +49,7 @@ npm test
 
 ## Mode Live
 
-Sur la page d'accueil, la pastille "Live" ouvre un salon entre amis. Le mode Classique reste la partie du jour.
+Sur la page d'accueil, la pastille "Live" ouvre un salon entre amis. Le mode Monde reste la partie du jour.
 
 - Le joueur qui ouvre le salon reçoit un code de quatre lettres et un lien à partager. Il en est l'hôte, et lui seul lance la partie.
 - Un salon reçoit 12 joueurs au plus. Personne n'entre après le départ. Un salon jamais lancé expire au bout de deux heures.
