@@ -89,14 +89,21 @@ test('la partie France ne crée ni ne change la partie Classique', async () => {
   assert.equal(classic.n, 0);
 });
 
-test('score : 100 dans la zone, 37 à 100 km du bord d\'une ville', async () => {
-  const lyon = (await db.prepare("SELECT * FROM france_places WHERE title = 'Lyon'").get());
-  assert.equal(lyon.tolerance_km, 5);
+test('une ville se joue sur le contour de sa commune', () => {
+  const cities = catalog.places.filter((p) => p.category === 'ville');
+  assert.ok(cities.every((p) => p.shape), 'une ville n\'a pas de contour');
+});
+
+test('score : 100 dans la commune, 37 à 100 km de son bord', async () => {
+  const lyon = await db.prepare("SELECT * FROM france_places WHERE title = 'Lyon'").get();
+  assert.ok(lyon.zone_poly);
   assert.equal(lyon.scale_km, france.SCALE_KM);
-  assert.equal(game.scoreFor(game.outsideZoneKm(lyon, lyon.lat, lyon.lng), 0, lyon.scale_km), 100);
-  // 105 km au nord du centre : 100 km au-delà du cercle de 5 km.
-  const lat = lyon.lat + 105 / 111.2;
-  assert.ok(Math.abs(game.scoreFor(game.outsideZoneKm(lyon, lat, lyon.lng), 0, lyon.scale_km) - 37) <= 1);
+  // Place Bellecour et Villeurbanne : l'une est dans Lyon, l'autre non.
+  assert.equal(game.outsideZoneKm(lyon, 45.7578, 4.8320), 0);
+  assert.ok(game.outsideZoneKm(lyon, 45.7719, 4.8902) > 0);
+  // Loin au nord : environ 100 km au-delà du bord de la commune.
+  const edge = game.outsideZoneKm(lyon, lyon.lat + 1, lyon.lng);
+  assert.ok(Math.abs(game.scoreFor(edge, 0, lyon.scale_km) - Math.round(100 * Math.exp(-edge / 100))) <= 1);
 });
 
 test('un département se joue sur son contour', async () => {

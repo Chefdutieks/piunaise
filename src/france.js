@@ -32,8 +32,10 @@ export const FRANCE_FRAME = [[-5.6, 41.0], [10.0, 51.4]];
 // baissent deux fois plus vite hors de ses limites, comme pour un pays.
 export const SCALE_KM = 100;
 const TERRITORY_SCALE_KM = 50;
-// Rayon du score plein d'un lieu ponctuel : 5 km pour une ville, 3 km pour
-// un monument ou un sommet. Un lieu étendu garde son ovale ou son contour.
+// Rayon du score plein d'un lieu ponctuel : 3 km pour un monument ou un
+// sommet. Une ville se joue sur le contour de sa commune, et ne garde un
+// cercle de 5 km que si le catalogue n'a pas trouvé sa commune. Un lieu
+// étendu garde son ovale ou son contour.
 const CITY_TOLERANCE_KM = 5;
 const POINT_TOLERANCE_KM = 3;
 

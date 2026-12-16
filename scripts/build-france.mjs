@@ -8,7 +8,7 @@
 //   les villes, monuments, sites et lieux de nature situés en France
 //   métropolitaine, y compris les petites villes que la partie Classique ne
 //   tire jamais. Le mode France les rend jouables.
-// - les contours des régions et des départements, tracés par l'IGN (Admin
+// - les contours des régions, des départements et des communes, tracés par l'IGN (Admin
 //   Express, Licence Ouverte) et mis au format GeoJSON par le projet
 //   france-geojson. Le fichier brut est gardé dans data/france-geojson/,
 //   hors du dépôt.
@@ -20,7 +20,7 @@
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { anchorInside, haversineKm } from '../src/shape.js';
+import { anchorInside, haversineKm, nearestOnRings } from '../src/shape.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CACHE = join(ROOT, 'data', 'france-geojson');
@@ -29,6 +29,7 @@ const BASE = 'https://raw.githubusercontent.com/gregoiredavid/france-geojson/mas
 const GEO_FILES = {
   departements: 'departements-version-simplifiee.geojson',
   regions: 'regions-version-simplifiee.geojson',
+  communes: 'communes-version-simplifiee.geojson',
 };
 
 const RAD = Math.PI / 180;
@@ -154,13 +155,14 @@ function simplify(ring, toleranceKm) {
 
 const round4 = (x) => Math.round(x * 10_000) / 10_000;
 
-// Contour d'une région ou d'un département : ses anneaux extérieurs, allégés
-// jusqu'à tenir en MAX_POINTS points en tout.
-function outlineOf(geometry) {
+// Contour d'une région, d'un département ou d'une commune : ses anneaux
+// extérieurs, allégés jusqu'à tenir en MAX_POINTS points en tout. Le plus
+// grand anneau reste toujours, même pour une commune de 2 km².
+function outlineOf(geometry, { startKm = 0.25 } = {}) {
   const polygons = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
-  const rings = polygons.map((polygon) => polygon[0]).filter((ring) => ringKm2(ring) >= MIN_RING_KM2);
-  rings.sort((a, b) => ringKm2(b) - ringKm2(a));
-  for (let tolerance = 0.25; ; tolerance *= 1.3) {
+  const all = polygons.map((polygon) => polygon[0]).sort((a, b) => ringKm2(b) - ringKm2(a));
+  const rings = all.filter((ring, i) => i === 0 || ringKm2(ring) >= MIN_RING_KM2);
+  for (let tolerance = startKm; ; tolerance *= 1.3) {
     const light = rings.map((ring) => simplify(ring, tolerance)).filter((ring) => ring.length >= 4);
     if (light.reduce((sum, ring) => sum + ring.length, 0) <= MAX_POINTS) return light.map((ring) => ring.map(([x, y]) => [round4(x), round4(y)]));
   }
@@ -174,19 +176,55 @@ function targetOf(rings) {
   return anchorInside(rings, round4(lat), round4(lng));
 }
 
+// Nom simplifié pour comparer une ville du catalogue et une commune de l'IGN :
+// sans accents, sans casse, sans article ni tiret.
+const plain = (name) => name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+  .replace(/^(le|la|les|l')\s*/, '').replace(/[^a-z0-9]/g, '');
+
+// Commune du même nom qui contient le point d'une ville. Le tracé allégé de
+// l'IGN laisse parfois une ville de bord de mer juste dehors, comme Saint-Malo
+// intra-muros : une commune du même nom à moins de 3 km convient alors. Une
+// ville sans commune trouvée garde son cercle.
+const COAST_SLACK_KM = 3;
+function communeOf(communes, pin) {
+  const named = communes.filter((commune) => plain(commune.name) === plain(pin.title));
+  return named.find(({ rings }) => rings.some((ring) => insideRing(ring, pin)))
+    ?? named.find(({ rings }) => nearestOnRings(rings, pin.lat, pin.lng).km < COAST_SLACK_KM)
+    ?? null;
+}
+
+// Lancer de rayon : vrai si le point tombe dans l'anneau.
+function insideRing(ring, { lat, lng }) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if ((yi > lat) !== (yj > lat) && lng < xi + ((lat - yi) * (xj - xi)) / (yj - yi)) inside = !inside;
+  }
+  return inside;
+}
+
 const capitalize = (text) => text.charAt(0).toLocaleUpperCase('fr') + text.slice(1);
 
 async function main() {
   const [catalog, zones, shapes, texts] = await Promise.all(['catalog.json', 'zones.json', 'shapes.json', 'texts.json'].map(readJson));
   let places = [];
+  // Communes de métropole : la zone du score plein d'une ville est sa commune.
+  const communes = (await cached(GEO_FILES.communes)).features.filter((feature) => feature.geometry).map((feature) => {
+    const polygons = feature.geometry.type === 'Polygon' ? [feature.geometry.coordinates] : feature.geometry.coordinates;
+    return { name: feature.properties.nom, geometry: feature.geometry, rings: polygons.map((polygon) => polygon[0]) };
+  });
+  const withoutCommune = [];
 
   for (const pin of catalog.pins) {
     if (pin.subtitle !== 'France' || !KEPT.has(pin.category) || !inMetro(pin) || LEFT_OUT.has(pin.title)) continue;
     const isParis = pin.ext_id === 'Q90';
     if (!isParis && haversineKm(pin.lat, pin.lng, PARIS.lat, PARIS.lng) < PARIS_RING_KM) continue;
     const city = pin.category === 'ville' || pin.category === 'capitale';
-    const zone = zones.zones[pin.ext_id];
-    const shape = shapes.shapes[pin.ext_id];
+    const commune = city ? communeOf(communes, pin) : null;
+    if (city && !commune) withoutCommune.push(pin.title);
+    const zone = city ? null : zones.zones[pin.ext_id];
+    const shape = commune ? outlineOf(commune.geometry, { startKm: 0.01 }) : shapes.shapes[pin.ext_id];
     const text = texts.texts[pin.ext_id];
     const target = zone ? (shape ? anchorInside(shape, zone.lat, zone.lng) : zone) : pin;
     places.push({
@@ -249,6 +287,7 @@ async function main() {
   const count = (filter) => places.filter(filter).length;
   console.log(`${places.length} lieux : ${count((p) => p.category === 'ville')} villes, ${count((p) => p.category === 'region')} régions, `
     + `${count((p) => p.category === 'departement')} départements, ${count((p) => !['ville', 'region', 'departement'].includes(p.category))} sites et lieux de nature.`);
+  if (withoutCommune.length) console.log(`villes sans commune trouvée, jouées sur un cercle : ${withoutCommune.join(', ')}`);
   for (const tier of [1, 2, 3]) console.log(`niveau ${tier} : ${count((p) => p.tier === tier)}`);
 }
 
