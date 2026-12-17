@@ -1409,7 +1409,9 @@ function renderFinished() {
 }
 
 function tickCountdown() {
-  if (app.phase !== 'finished') return;
+  // Un salon n'attend pas la partie du lendemain.
+  $('countdown').hidden = Boolean(app.room);
+  if (app.phase !== 'finished' || app.room) return;
   const left = Math.max(0, Math.round((app.nextAt - Date.now()) / 1000));
   if (left === 0) {
     // Minuit passé : la nouvelle daily prend la place, même en partie
@@ -2166,6 +2168,7 @@ function openLiveEntry() {
 }
 
 function leaveLiveView() {
+  clearPins(roomPins);
   // Un salon se joue sur la carte du monde, même après une partie France.
   app.mode = 'classique';
   app.frame = null;
@@ -2254,6 +2257,11 @@ async function readRoom() {
 // habituelle : même panneau, même jauge, même dévoilement.
 function applyRoom(state) {
   app.room = state;
+  // Un salon se joue sur la carte du monde ou sur celle de la France.
+  if (state.game) {
+    app.mode = state.game.mode === 'france' ? 'france' : 'classique';
+    app.frame = state.game.frame ?? null;
+  }
   if (state.phase === 'lobby' || state.phase === 'countdown') {
     if ($('live').hidden) show('live');
     renderLobby(state);
@@ -2267,8 +2275,13 @@ function applyRoom(state) {
   const game = state.game;
   if ($('game').hidden) show('game');
   if (game.current) {
-    // Un lieu vient de s'ouvrir pour tout le salon.
-    if (app.phase !== 'guess' || app.daily?.current?.idx !== game.current.idx) showState(game);
+    // Un lieu vient de s'ouvrir pour tout le salon. Les punaises des autres
+    // s'en vont, et la carte repart de sa vue de départ.
+    if (app.phase !== 'guess' || app.daily?.current?.idx !== game.current.idx) {
+      clearPins(roomPins);
+      shownClosed = -1;
+      showState(game);
+    }
   } else if (app.phase === 'finished') {
     // Résultat déjà affiché : seul le rang bouge, au fil des derniers joueurs.
     $('heroMeta').textContent = roomRank();
@@ -2284,9 +2297,50 @@ function applyRoom(state) {
     app.daily = { ...game, current: null };
   }
   if (app.phase === 'reveal' && !game.finished) {
-    $('primary').textContent = state.phase === 'pause' ? `Lieu suivant dans ${Math.ceil(state.opensIn)} s` : 'Attends le salon';
+    $('primary').textContent = state.phase === 'pause' ? `Suite dans ${Math.ceil(state.opensIn)} s` : 'Attends le salon';
   }
+  if (state.phase === 'pause' && app.phase === 'reveal' && shownClosed !== state.closed) showRoomPins(state);
   renderLiveBoard();
+}
+
+// Punaises des autres joueurs, posées pendant la pause entre deux lieux.
+const roomPins = [];
+let shownClosed = -1;
+
+// La pause montre où chacun a visé : une punaise grise par joueur, avec son
+// pseudo et ses points. La carte se cadre sur toutes les punaises et le lieu.
+function showRoomPins(state) {
+  shownClosed = state.closed;
+  const mine = app.daily.done[state.closed];
+  if (!mine) return;
+  // Le dévoilement du joueur se termine d'un coup : la pause commence. Le
+  // texte sur le lieu laisse sa place à la carte, qui montre tout le salon.
+  endSequence();
+  $('placeInfo').hidden = true;
+  $('speed').hidden = false;
+  const others = state.players.filter((p) => !p.me && p.last && !p.last.missed);
+  onMap(() => {
+    app.map.resize();
+    clearPins(roomPins);
+    const lngs = [mine.target.lng];
+    const lats = [mine.target.lat];
+    if (mine.guess) {
+      lngs.push(mine.guess.lng);
+      lats.push(mine.guess.lat);
+    }
+    for (const p of others) {
+      addPin(app.map, roomPins, [p.last.lng, p.last.lat], 'other', p.pseudo.slice(0, 1).toUpperCase());
+      const tag = h('div', { class: 'player-tag' }, h('span', { text: `${p.pseudo} ${fmtPoints(p.last.points)}` }));
+      roomPins.push(new maplibregl.Marker({ element: tag, anchor: 'top' }).setLngLat([p.last.lng, p.last.lat]).addTo(app.map));
+      lngs.push(p.last.lng);
+      lats.push(p.last.lat);
+    }
+    if (others.length === 0) return;
+    app.map.fitBounds([[Math.min(...lngs), Math.max(-85, Math.min(...lats))], [Math.max(...lngs), Math.min(85, Math.max(...lats))]], {
+      // En bas, la place de la légende.
+      padding: { top: 70, bottom: 120, left: 50, right: 60 }, maxZoom: 9, duration: reducedMotion() ? 0 : 700,
+    });
+  });
 }
 
 // Rang du joueur dans le salon, pour l'écran de fin.
@@ -2298,6 +2352,7 @@ function roomRank() {
 // Réglages du salon, dans l'ordre affiché. Les valeurs sont celles que le
 // serveur accepte (SETTINGS dans src/live.js).
 const ROOM_SETTINGS = [
+  ['map', 'Carte', [['monde', 'Monde'], ['france', 'France']]],
   ['count', 'Nombre de lieux', [[5, '5'], [10, '10'], [15, '15']]],
   ['seconds', 'Temps par lieu', [[15, '15 s'], [30, '30 s'], [60, '60 s']]],
   ['level', 'Difficulté', [['mix', 'Mélange'], ['connus', 'Connus'], ['difficiles', 'Difficiles']]],
@@ -2315,7 +2370,8 @@ function renderRoomSettings(state) {
         role: 'radio',
         'aria-selected': String(state.settings[key] === value),
         'aria-checked': String(state.settings[key] === value),
-        text,
+        // En France, le thème des pays joue les régions et les départements.
+        text: key === 'theme' && value === 'pays' && state.settings.map === 'france' ? 'Régions et départements' : text,
         onclick: () => changeRoomSetting(key, value),
       });
       button.disabled = !editable;

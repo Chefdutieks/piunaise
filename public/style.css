@@ -493,6 +493,12 @@ main { position: relative; }
 .pin-shape.target { background: var(--direction); }
 .pin-shape.target span { color: var(--blanc); }
 .pin-shape.draft { background: var(--laiton); border: 2.5px solid var(--encre); }
+/* Punaise d'un autre joueur du salon, pendant la pause, avec son pseudo
+   dessous. */
+.pin-shape.other { background: var(--gris); }
+.pin-shape.other span { color: var(--blanc); }
+.player-tag { pointer-events: none; }
+.player-tag span { display: block; margin-top: 2px; padding: 1px 6px; background: var(--blanc); color: var(--encre); font-size: 13px; font-weight: 800; font-stretch: 75%; white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
 
 /* Dévoilement. La punaise validée s'enfonce et passe à l'encre. Les
    transformations se lisent de droite à gauche : la rotation d'abord, puis

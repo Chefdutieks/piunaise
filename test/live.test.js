@@ -15,6 +15,8 @@ const live = await import('../src/live.js');
 const { statsFor } = await import('../src/stats.js');
 
 await seedCatalog();
+const france = await import('../src/france.js');
+await france.seedFrance();
 // Compte à rebours raccourci : un test attend l'ouverture du premier lieu.
 live.LIVE.countdownMs = 300;
 
@@ -145,6 +147,9 @@ test('live : le lieu se ferme quand tout le salon a répondu, puis la pause mont
   assert.ok(pause.opensIn > 7 && pause.opensIn <= live.LIVE.pauseMs / 1000);
   assert.equal(pause.players[0].pseudo, half.players.find((p) => p.me).pseudo, 'le plus près passe en tête');
   assert.ok(pause.players[0].last.points > pause.players[1].last.points);
+  // La pause montre la punaise de chacun, et le lieu fermé.
+  assert.equal(pause.closed, 0);
+  assert.ok(pause.players.every((p) => Number.isFinite(p.last.lat) && Number.isFinite(p.last.lng)));
   // Une réponse en retard au lieu fermé est refusée.
   await assert.rejects(live.submitLiveGuess(guest, code, 0, 0, 0), { status: 409 });
 });
@@ -191,13 +196,13 @@ test('réglages : la partie du jour par défaut, changés par l\'hôte seul et a
   const guest = await newPlayer();
   const code = await live.createRoom(host);
   await live.joinRoom(guest, code);
-  assert.deepEqual((await live.roomState(guest, code)).settings, { count: 10, seconds: 30, level: 'mix', theme: 'tous' });
+  assert.deepEqual((await live.roomState(guest, code)).settings, { map: 'monde', count: 10, seconds: 30, level: 'mix', theme: 'tous' });
   await assert.rejects(live.setSettings(guest, code, { count: 5 }), { status: 403 });
   await assert.rejects(live.setSettings(host, code, { count: 7 }), { status: 400 });
   await assert.rejects(live.setSettings(host, code, { theme: 'plages' }), { status: 400 });
   await live.setSettings(host, code, { count: '15' });
   await live.setSettings(host, code, { seconds: 60 });
-  assert.deepEqual((await live.roomState(guest, code)).settings, { count: 15, seconds: 60, level: 'mix', theme: 'tous' });
+  assert.deepEqual((await live.roomState(guest, code)).settings, { map: 'monde', count: 15, seconds: 60, level: 'mix', theme: 'tous' });
   await live.startRoom(host, code);
   await assert.rejects(live.setSettings(host, code, { count: 5 }), { status: 409 });
 });
@@ -230,4 +235,25 @@ test('réglages : 15 secondes par lieu, la jauge et la fermeture suivent', async
   assert.equal(open.game.speed.floorSeconds, 15);
   const closed = await live.roomState(host, code, opensAt + 17500);
   assert.equal(closed.phase, 'pause');
+});
+
+test('carte France : le salon joue les lieux du mode France, sans toucher à la partie France du jour', async () => {
+  const { host, guest, code, opensAt } = await startedRoom({ map: 'france', count: 5, theme: 'pays' });
+  const open = await live.roomState(host, code, opensAt + 500);
+  assert.equal(open.game.mode, 'france');
+  assert.ok(open.game.frame, 'la carte se cadre sur la France');
+  assert.equal(open.game.total, 5);
+  assert.ok(['Région', 'Département'].includes(open.game.current.categoryLabel), 'le thème pays devient régions et départements');
+  assert.equal((await live.roomState(guest, code, opensAt + 500)).game.current.title, open.game.current.title);
+  const end = await live.roomState(host, code, opensAt + 3600e3);
+  assert.equal(end.phase, 'end');
+  assert.equal(end.game.done.length, 5);
+  const results = await db.prepare('SELECT COUNT(*) AS n FROM france_results WHERE date = ?').get(end.game.date);
+  assert.equal(Number(results.n), 0, 'aucun résultat au classement France');
+  const day = await db.prepare('SELECT number FROM france_days WHERE date = ?').get(end.game.date);
+  assert.ok(Number(day.number) < 0, 'hors de la suite des parties France du jour');
+  // La purge des vieux salons emporte aussi la partie France.
+  await live.purgeOldRooms(Date.now() + 3 * 86400e3);
+  const left = await db.prepare('SELECT COUNT(*) AS n FROM france_guesses WHERE date = ?').get(end.game.date);
+  assert.equal(Number(left.n), 0);
 });

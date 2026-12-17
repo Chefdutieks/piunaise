@@ -186,7 +186,7 @@ const catalogStmt = db.prepare(`
 // 2 difficiles. Assez pour qu'un joueur moyen place la plupart des lieux,
 // sans retirer les colles. Les niveaux sont fixés au chargement du
 // catalogue (voir FAME_CUTS dans db.js).
-const TIER_QUOTA = [[1, 4], [2, 4], [3, 2]];
+export const TIER_QUOTA = [[1, 4], [2, 4], [3, 2]];
 // Dosage par thème : les villes et les pays font 7 lieux sur 10. Les
 // monuments et la nature (parcs, montagnes, volcans, lacs) se partagent le
 // reste. L'ordre compte : quand il faut moins de 10 lieux, ce sont les
