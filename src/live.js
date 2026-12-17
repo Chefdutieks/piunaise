@@ -12,6 +12,7 @@
 
 import { randomInt } from 'node:crypto';
 import { db, tx } from './db.js';
+import { dropFranceLive, ensureFranceLive, franceAnswers, franceShow, franceLivePrompt, franceSize, getFranceState, recordFrance } from './france.js';
 import { ensureLiveGame, GameError, getState, promptOf, recordGuess, speedFor } from './game.js';
 
 // Lettres d'un code : ni I ni O, qu'on confond avec 1 et 0.
@@ -21,8 +22,8 @@ export const LIVE = {
   maxPlayers: 12,
   // Compte à rebours entre l'appui sur "Lancer" et le premier lieu.
   countdownMs: 4000,
-  // Classement du salon affiché entre deux lieux.
-  pauseMs: 8000,
+  // Pause entre deux lieux : le classement et les punaises de tout le salon.
+  pauseMs: 10000,
   // Marge laissée à la réponse envoyée seule par la page à la fin du temps.
   closeGraceMs: 2000,
   // Un salon jamais lancé n'accepte plus personne au bout de deux heures.
@@ -32,6 +33,8 @@ export const LIVE = {
 // Réglages que l'hôte choisit avant le départ. La première valeur de chaque
 // liste est celle d'un salon neuf : la partie du jour, en salon.
 export const SETTINGS = {
+  // Carte jouée : le monde, ou la France avec les lieux du mode France.
+  map: ['monde', 'france'],
   count: [10, 5, 15],
   seconds: [30, 15, 60],
   level: ['mix', 'connus', 'difficiles'],
@@ -65,9 +68,34 @@ const startStmt = db.prepare('UPDATE live_rooms SET round = 0, round_at = ? WHER
 const nextRoundStmt = db.prepare('UPDATE live_rooms SET round = ?, round_at = ? WHERE code = ?');
 const endStmt = db.prepare('UPDATE live_rooms SET ended_at = ? WHERE code = ?');
 const showStmt = db.prepare('INSERT INTO progress (user_id, date, idx, shown_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING');
-const answersStmt = db.prepare('SELECT user_id, idx, points, missed FROM guesses WHERE date = ?');
+const answersStmt = db.prepare('SELECT user_id, idx, points, missed, lat, lng FROM guesses WHERE date = ?');
 const sizeStmt = db.prepare('SELECT COUNT(*) AS n FROM daily_pins WHERE date = ?');
-const oldRoomsStmt = db.prepare('SELECT code FROM live_rooms WHERE created_at < ?');
+
+// Ce qui change d'une carte à l'autre : le tirage, l'état d'un joueur, le
+// lieu montré, la note d'une réponse, les réponses du salon et la taille de
+// la partie. Le reste du salon est le même.
+const ENGINES = {
+  monde: {
+    draw: ensureLiveGame,
+    state: getState,
+    prompt: promptOf,
+    record: recordGuess,
+    answers: (key) => answersStmt.all(key),
+    size: async (key) => Number((await sizeStmt.get(key)).n),
+    show: (userId, key, idx, at) => showStmt.run(userId, key, idx, at),
+  },
+  france: {
+    draw: ensureFranceLive,
+    state: getFranceState,
+    prompt: franceLivePrompt,
+    record: recordFrance,
+    answers: franceAnswers,
+    size: franceSize,
+    show: franceShow,
+  },
+};
+const engineOf = (room) => ENGINES[room.settings.map];
+const oldRoomsStmt = db.prepare('SELECT code, game FROM live_rooms WHERE created_at < ?');
 
 const num = (value) => (value == null ? null : Number(value));
 const roomOf = async (code) => {
@@ -154,10 +182,10 @@ export async function startRoom(userId, code, at = Date.now()) {
     if (Number(room.host_id) !== userId) throw new GameError('Seul l\'hôte du salon lance la partie.', 403);
     if (room.round != null) return;
     // Le tirage se fait ici, pour que le premier lieu ne coûte rien au chrono.
-    await ensureLiveGame(room.game, room.settings);
+    await engineOf(room).draw(room.game, room.settings);
     const opensAt = at + LIVE.countdownMs;
     await startStmt.run(opensAt, code);
-    for (const p of await playersStmt.all(code)) await showStmt.run(p.user_id, room.game, 0, opensAt);
+    for (const p of await playersStmt.all(code)) await engineOf(room).show(p.user_id, room.game, 0, opensAt);
   });
 }
 
@@ -169,9 +197,10 @@ async function advance(code, at) {
   return tx(async () => {
     let room = await requireRoom(code);
     const players = await playersStmt.all(code);
-    const total = room.round == null ? 0 : Number((await sizeStmt.get(room.game)).n);
+    const engine = engineOf(room);
+    const total = room.round == null ? 0 : await engine.size(room.game);
     while (room.round != null && room.ended_at == null && at >= room.round_at) {
-      const answered = new Set((await answersStmt.all(room.game))
+      const answered = new Set((await engine.answers(room.game))
         .filter((a) => Number(a.idx) === room.round).map((a) => Number(a.user_id)));
       const deadline = room.round_at + room.settings.seconds * 1000 + LIVE.closeGraceMs;
       const everyone = players.every((p) => answered.has(Number(p.user_id)));
@@ -179,14 +208,14 @@ async function advance(code, at) {
       // Tous ont répondu : le lieu se ferme maintenant. Sinon, à la limite.
       const closedAt = everyone ? at : deadline;
       for (const p of players) {
-        if (!answered.has(Number(p.user_id))) await recordGuess(Number(p.user_id), room.game, room.round, null, null, { speed: speedFor(room.settings.seconds) });
+        if (!answered.has(Number(p.user_id))) await engine.record(Number(p.user_id), room.game, room.round, null, null, { speed: speedFor(room.settings.seconds) });
       }
       if (room.round + 1 >= total) {
         await endStmt.run(closedAt, code);
       } else {
         const opensAt = closedAt + LIVE.pauseMs;
         await nextRoundStmt.run(room.round + 1, opensAt, code);
-        for (const p of players) await showStmt.run(p.user_id, room.game, room.round + 1, opensAt);
+        for (const p of players) await engine.show(p.user_id, room.game, room.round + 1, opensAt);
       }
       room = await roomOf(code);
     }
@@ -211,8 +240,9 @@ export async function roomState(userId, code, at = Date.now()) {
   if (!seat) throw new GameError('Tu ne fais pas partie de ce salon.', 403);
   const phase = phaseOf(room, at);
   const started = room.round != null;
-  const game = started ? await getState(userId, room.game, { open: false }) : null;
-  const answers = started ? await answersStmt.all(room.game) : [];
+  const engine = engineOf(room);
+  const game = started ? await engine.state(userId, room.game, { open: false }) : null;
+  const answers = started ? await engine.answers(room.game) : [];
   // Dernier lieu fermé : celui d'avant pendant une pause, le dernier à la fin.
   const lastClosed = phase === 'end' ? (game?.total ?? 0) - 1 : phase === 'pause' || phase === 'play' ? room.round - 1 : -1;
   const ranking = players.map((p) => {
@@ -225,20 +255,28 @@ export async function roomState(userId, code, at = Date.now()) {
       host: id === Number(room.host_id),
       score: mine.reduce((sum, a) => sum + Number(a.points), 0),
       // Points du dernier lieu fermé : null avant le premier.
-      last: last ? { points: Number(last.points), missed: Boolean(Number(last.missed)) } : null,
+      // Avec la punaise posée, que la pause montre sur la carte de tous : le
+      // lieu est fermé, plus rien à cacher.
+      last: last ? {
+        points: Number(last.points),
+        missed: Boolean(Number(last.missed)),
+        ...(Number(last.missed) ? {} : { lat: Number(last.lat), lng: Number(last.lng) }),
+      } : null,
       // A déjà répondu au lieu ouvert.
       answered: phase === 'play' && mine.some((a) => Number(a.idx) === room.round),
     };
   }).sort((a, b) => b.score - a.score);
   let current = null;
   if (phase === 'play' && game.done.length === room.round) {
-    current = { ...(await promptOf(room.game, room.round)), elapsedSeconds: Math.max(0, (at - room.round_at) / 1000) };
+    current = { ...(await engine.prompt(room.game, room.round)), elapsedSeconds: Math.max(0, (at - room.round_at) / 1000) };
   }
   return {
     code,
     phase,
     host: Number(room.host_id) === userId,
     round: room.round,
+    // Dernier lieu fermé, -1 avant le premier.
+    closed: lastClosed,
     // Secondes avant l'ouverture du prochain lieu, pendant le compte à rebours et la pause.
     opensIn: phase === 'countdown' || phase === 'pause' ? (room.round_at - at) / 1000 : null,
     maxPlayers: LIVE.maxPlayers,
@@ -254,16 +292,20 @@ export async function submitLiveGuess(userId, code, idx, lat, lng, at = Date.now
   const { room, players } = await advance(code, at);
   if (!players.some((p) => Number(p.user_id) === userId)) throw new GameError('Tu ne fais pas partie de ce salon.', 403);
   if (phaseOf(room, at) !== 'play' || idx !== room.round) throw new GameError('Ce lieu est déjà fermé.', 409);
-  await recordGuess(userId, room.game, idx, lat, lng, { speed: speedFor(room.settings.seconds) });
+  await engineOf(room).record(userId, room.game, idx, lat, lng, { speed: speedFor(room.settings.seconds) });
 }
 
-// Salons de plus de deux jours : retirés avec leurs joueurs. Leurs parties
-// partent avec les parties d'essai, dans purgeOldPractice.
+// Salons de plus de deux jours : retirés avec leurs joueurs. Une partie
+// Monde part avec les parties d'essai, dans purgeOldPractice. Une partie
+// France est retirée ici, de ses propres tables.
 export async function purgeOldRooms(at = Date.now()) {
   const old = await oldRoomsStmt.all(at - 2 * 86400e3);
   if (old.length === 0) return 0;
   await tx(async () => {
-    for (const { code } of old) for (const stmt of dropRoomStmts) await stmt.run(code);
+    for (const { code, game } of old) {
+      await dropFranceLive(game);
+      for (const stmt of dropRoomStmts) await stmt.run(code);
+    }
   });
   return old.length;
 }

@@ -4,6 +4,17 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
+## [Non publié]
+
+### Ajouté
+
+- L'hôte d'un salon Live choisit la carte : Monde ou France. Sur la carte de France, le salon joue les lieux du mode France, et le thème des pays devient les régions et les départements.
+- Entre deux lieux d'un salon, la carte montre la punaise de chaque joueur, avec son pseudo et ses points.
+
+### Modifié
+
+- La pause entre deux lieux d'un salon passe de 8 à 10 secondes. Le lieu suivant s'ouvre sur la carte dézoomée.
+
 ## [0.6.1] - 2026-12-17
 
 ### Modifié

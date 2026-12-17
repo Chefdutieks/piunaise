@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { ROOT } from './config.js';
 import { CATEGORIES, db, getMeta, now, setMeta, themeOf, tx } from './db.js';
 import {
-  BONUS_MULTIPLIER, BONUS_PINS, drawDosed, GameError, haversineKm, landing, MAIN_PINS, MAX_POINTS, outsideZoneKm,
+  BONUS_MULTIPLIER, BONUS_PINS, bonusCountOf, drawDosed, isLive, TIER_QUOTA, GameError, haversineKm, landing, MAIN_PINS, MAX_POINTS, outsideZoneKm,
   precisionOf, rngFor, scoreFor, secondsUntilNextDaily, SPEED, speedFactor, todayStr, zoneOf,
 } from './game.js';
 
@@ -203,6 +203,8 @@ const markUsedStmt = db.prepare('UPDATE france_places SET last_used_on = ? WHERE
 export async function ensureFranceDay(date) {
   const known = await getDayStmt.get(date);
   if (known) return known;
+  // Une partie de salon est tirée une fois par ensureFranceLive.
+  if (isLive(date)) throw new GameError('Cette partie n\'existe pas.', 404);
   return tx(async () => {
     const existing = await getDayStmt.get(date);
     if (existing) return existing;
@@ -236,7 +238,7 @@ async function placesFor(date) {
   if (!placesCache.has(date)) {
     const rows = await placesOfDayStmt.all(date);
     if (placesCache.size > 4) placesCache.clear();
-    placesCache.set(date, rows.map((row) => ({ ...row, bonus: row.idx >= rows.length - BONUS_PINS })));
+    placesCache.set(date, rows.map((row) => ({ ...row, bonus: row.idx >= rows.length - bonusCountOf(rows.length) })));
   }
   return placesCache.get(date);
 }
@@ -310,7 +312,7 @@ export async function getFranceState(userId, date, { open = true } = {}) {
     practice: false,
     frame: FRANCE_FRAME,
     total: places.length,
-    mainCount: places.length - BONUS_PINS,
+    mainCount: places.length - bonusCountOf(places.length),
     maxScore: places.reduce((sum, place) => sum + MAX_POINTS * multiplierOf(place), 0),
     score: done.reduce((sum, d) => sum + d.points, 0),
     seconds: done.reduce((sum, d) => sum + d.seconds, 0),
@@ -327,6 +329,13 @@ export async function getFranceState(userId, date, { open = true } = {}) {
 // Renvoie true si la partie vient de se terminer.
 export async function submitFrance(userId, date, idx, lat, lng, { today = todayStr() } = {}) {
   if (date !== today) throw new GameError('La partie France a changé. Recharge la page.', 409);
+  return recordFrance(userId, date, idx, lat, lng, { keepResult: true });
+}
+
+// Note et range une réponse sans regarder à quelle partie elle appartient :
+// submitFrance et src/live.js font ce contrôle avant. speed : la règle de
+// vitesse d'un salon dont le temps par lieu change.
+export async function recordFrance(userId, date, idx, lat, lng, { keepResult = false, speed: rule = SPEED } = {}) {
   if (!Number.isInteger(idx)) throw new GameError('Lieu invalide.');
   const placed = lat != null && lng != null;
   if (placed && (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180)) {
@@ -340,20 +349,78 @@ export async function submitFrance(userId, date, idx, lat, lng, { today = todayS
     const shown = await shownStmt.get(userId, date, idx);
     if (!shown) throw new GameError('Ce lieu n\'est pas encore ouvert.', 409);
     const elapsed = Math.max(0, (Date.now() - shown.shown_at) / 1000);
-    const seconds = Math.min(SPEED.limitSeconds, elapsed);
-    if (!placed || elapsed > SPEED.limitSeconds + LATE_GRACE_SECONDS) {
+    const seconds = Math.min(rule.limitSeconds, elapsed);
+    if (!placed || elapsed > rule.limitSeconds + LATE_GRACE_SECONDS) {
       await insertGuessStmt.run(userId, date, idx, 0, 0, 0, 0, seconds, 0, 1, now());
     } else {
       const distKm = haversineKm(lat, lng, place.lat, place.lng);
-      const speed = speedFactor(seconds);
+      const speed = speedFactor(seconds, rule);
       const points = Math.round(scoreFor(outsideZoneKm(place, lat, lng), 0, place.scale_km) * speed) * multiplierOf(place);
       await insertGuessStmt.run(userId, date, idx, lat, lng, distKm, points, seconds, speed, 0, now());
     }
     if (idx < places.length - 1) return false;
+    if (!keepResult) return true;
     const totals = await totalsStmt.get(userId, date);
     await saveResultStmt.run(userId, date, totals.score, totals.seconds, now());
     return true;
   });
+}
+
+// ---- Salon du mode Live --------------------------------------------------
+
+// Un salon du mode Live peut jouer la France : sa partie vit dans les tables
+// France, sous la clé du salon, et ne laisse aucun résultat. Les thèmes du
+// salon sont ceux de la partie Monde : "pays" y devient les régions et les
+// départements.
+const LIVE_TIERS = { mix: TIER_QUOTA, connus: [[1, 1]], difficiles: [[3, 1]] };
+const LIVE_THEMES = { villes: 'villes', pays: 'territoires', sites: 'sites', nature: 'nature' };
+const firstNumberStmt = db.prepare('SELECT COALESCE(MIN(number), 0) AS n FROM france_days');
+
+export async function ensureFranceLive(key, { count, level, theme }) {
+  if (!isLive(key)) throw new GameError('Clé de salon invalide.');
+  return tx(async () => {
+    const existing = await getDayStmt.get(key);
+    if (existing) return existing;
+    const wanted = LIVE_THEMES[theme];
+    const rows = (await candidatesStmt.all()).map((row) => ({ ...row, last_used_on: null }));
+    const pool = wanted ? rows.filter((row) => themeOfPlace(row) === wanted) : rows;
+    const picks = drawDosed(pool, rngFor(`france:${key}`), new Set(), count, {
+      tierQuota: LIVE_TIERS[level] ?? TIER_QUOTA,
+      themeQuota: wanted ? [[wanted, 1]] : FRANCE_THEMES,
+      themeOfRow: themeOfPlace,
+      spread: true,
+    });
+    if (picks.length < count) throw new GameError('Pas assez de lieux pour ces réglages. Change le thème ou la difficulté.', 409);
+    // Numéros négatifs, comme les parties d'essai : la suite des parties
+    // France du jour ne bouge pas.
+    const day = { date: key, number: Math.min(0, (await firstNumberStmt.get()).n) - 1 };
+    await insertDayStmt.run(day.date, day.number, now());
+    for (const [idx, id] of picks.entries()) await insertDayPlaceStmt.run(key, idx, id);
+    placesCache.delete(key);
+    return day;
+  });
+}
+
+// Ce que le joueur voit d'un lieu avant d'y répondre, pour un salon.
+export async function franceLivePrompt(key, idx) {
+  const places = await placesFor(key);
+  return places[idx] ? prompt(places[idx]) : null;
+}
+
+const answersStmt = db.prepare('SELECT user_id, idx, points, missed, lat, lng FROM france_guesses WHERE date = ?');
+const sizeStmt = db.prepare('SELECT COUNT(*) AS n FROM france_day_places WHERE date = ?');
+export const franceAnswers = (key) => answersStmt.all(key);
+// Ouvre un lieu du salon pour un joueur, à l'instant commun du salon.
+export const franceShow = (userId, key, idx, at) => markShownStmt.run(userId, key, idx, at);
+export const franceSize = async (key) => Number((await sizeStmt.get(key)).n);
+
+const dropLiveStmts = ['france_guesses', 'france_progress', 'france_day_places', 'france_days']
+  .map((table) => db.prepare(`DELETE FROM ${table} WHERE date = ?`));
+// Retire la partie France d'un salon. Appelé par la purge des vieux salons.
+export async function dropFranceLive(key) {
+  if (!isLive(key)) return;
+  for (const stmt of dropLiveStmts) await stmt.run(key);
+  placesCache.delete(key);
 }
 
 // ---- Classement du jour --------------------------------------------------
