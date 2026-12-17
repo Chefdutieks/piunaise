@@ -8,6 +8,14 @@ Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mine
 
 ### Ajouté
 
+- Un deuxième mode de jeu, France. La partie d'origine s'appelle désormais Monde, et la page d'accueil propose les deux.
+- Le mode France reprend les règles de Monde : 10 lieux par jour, la même partie pour tous, 30 secondes par lieu, 3 bonus sans frontières qui comptent double. Tous les lieux sont en France métropolitaine.
+- Une partie France compte 5 villes, 2 régions ou départements, 2 monuments ou sites et 1 lieu de nature. 313 lieux en tout, dont les 13 régions et 95 départements.
+- La carte du mode France est cadrée sur la France et ne peut pas en sortir.
+- La carte du mode France montre les villes en points deux fois plus gros, jusqu'au zoom 8, et les rivières dès l'ouverture.
+- Une ville du mode France se joue sur le contour de sa commune : cliquer n'importe où dans la commune vaut le score plein.
+- Le score suit l'échelle de la France : il reste 37 points sur 100 à 100 km du bord de la zone, 50 km pour une région ou un département.
+- Le mode France a son onglet au classement et son résultat à copier. L'écran de résultat de chaque mode mène à l'autre.
 - Mode Live : un salon entre amis, choisi par la pastille "Live" de la page d'accueil. L'hôte partage un code de quatre lettres et règle la partie : 5, 10 ou 15 lieux, 15, 30 ou 60 secondes par lieu, une difficulté et un thème. Jusqu'à 12 joueurs jouent les mêmes lieux en même temps, et le classement du salon s'affiche 8 secondes après chaque lieu. Une partie de salon ne compte pas au classement du jour.
 
 ## [0.5.3] - 2026-12-02

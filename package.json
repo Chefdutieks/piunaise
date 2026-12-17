@@ -17,6 +17,7 @@
     "texts": "node scripts/build-texts.mjs",
     "world": "node scripts/build-world.mjs",
     "countries": "node scripts/build-countries.mjs",
+    "france": "node scripts/build-france.mjs",
     "export:postgres": "node scripts/export-postgres.mjs",
     "journal": "node scripts/journal.mjs"
   },

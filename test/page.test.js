@@ -46,16 +46,19 @@ test('la partie du jour ne s\'ouvre pas sans que le joueur l\'ait demandé', () 
     .map(([name]) => name).sort();
 
   assert.deepEqual(callers('loadDaily'), ['onPrimary', 'showGame', 'submitGuess']);
-  assert.deepEqual(callers('showGame'), ['enterDaily', 'onStart']);
+  assert.deepEqual(callers('showGame'), ['enterDaily', 'enterFrance', 'onStart']);
   // Une partie d'essai dévoile aussi son premier lieu : deux boutons y mènent,
   // celui de la page d'accueil et celui de l'écran de résultat.
   assert.deepEqual(callers('openPractice'), ['onStartPractice', 'startPractice']);
   // Arrivée sur le site, pseudo choisi, minuit qui passe, retour d'une partie d'essai,
-  // retour sur l'onglet : tout passe par l'aperçu.
+  // retour sur l'onglet : tout passe par l'aperçu, de la partie Classique ou
+  // du mode France (enterMode choisit entre les deux).
   for (const name of ['route', 'onGuest', 'tickCountdown', 'backToDaily', 'wire']) {
-    assert.match(functions.get(name), /enterDaily\(\)/, `${name} n'entre pas dans la partie par enterDaily`);
+    assert.match(functions.get(name), /enterDaily\(\)|enterMode\(/, `${name} n'entre pas dans la partie par l'aperçu`);
   }
   assert.match(functions.get('enterDaily'), /api\('\/api\/daily\?apercu=1'\)/);
+  assert.match(functions.get('enterFrance'), /api\('\/api\/france\?apercu=1'\)/);
+  assert.match(app, /const enterMode = async \(mode = app\.startMode\) => \(mode === 'live' \? openLiveEntry\(\) : mode === 'france' \? enterFrance\(\) : enterDaily\(\)\);/);
 });
 
 test('une coupure de réseau donne un message en français, pas celui du navigateur', () => {

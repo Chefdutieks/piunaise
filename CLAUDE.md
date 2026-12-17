@@ -21,6 +21,7 @@ Il faut Node 24 ou plus récent (`node:sqlite`). Dans une session cloud, `script
 | Écrans de la page | `public/app.js` (`show(view)`), `public/index.html`, `public/style.css` |
 | Mesures envoyées par le navigateur | `public/rum.js`, contrôlées par les listes fermées de `src/rum.js` |
 | Lieux | `catalog/*.json`, produits par `scripts/build-*.mjs` |
+| Mode France | `src/france.js`, lieux dans `catalog/france.json` produits par `scripts/build-france.mjs` |
 
 ## Règles du code
 
