@@ -19,6 +19,7 @@ import { scheduleBackups } from './src/backup.js';
 import { config, enabledProviders, ROOT } from './src/config.js';
 import { authUrl, profileFromCallback, providerLabel, providerList } from './src/providers.js';
 import { db, seedCatalog } from './src/db.js';
+import { franceBoard, getFranceState, seedFrance, submitFrance } from './src/france.js';
 import { ensureDaily, GameError, getState, practiceOf, purgeOldPractice, startPractice, submitGuess, todayStr } from './src/game.js';
 import { clientIp as readClientIp, decoded, pathOf } from './src/request.js';
 import { invalidateLeaderboard, leaderboard } from './src/leaderboard.js';
@@ -456,8 +457,56 @@ const routes = [
     sendJson(ctx.res, 200, state);
   }],
 
+  // Mode France : une partie par jour sur la carte de France, à part de la
+  // partie Classique. ?apercu=1 lit où en est le joueur sans rien dévoiler.
+  ['GET', /^\/api\/france$/, async (ctx) => {
+    const user = requireUser(ctx);
+    if (ctx.url.searchParams.has('apercu')) {
+      const state = await getFranceState(user.id, todayStr(), { open: false });
+      const { rows } = await franceBoard(todayStr(), user.id);
+      const leader = rows[0] ? { pseudo: rows[0].pseudo, score: rows[0].score } : null;
+      sendJson(ctx.res, 200, { ...state, board: { players: rows.length, leader } });
+      return;
+    }
+    const state = await getFranceState(user.id, todayStr());
+    if (state.current?.firstShown) {
+      const place = { partie: 'france', lieu: state.current.idx + 1, titre: state.current.title, type: state.current.category };
+      await track(state.current.idx === 0 ? 'partie_debut' : 'lieu_affiche', whoIs(ctx), place);
+    }
+    sendJson(ctx.res, 200, state);
+  }],
+
+  ['POST', /^\/api\/france$/, async (ctx) => {
+    const user = requireUser(ctx);
+    rateLimit(`guess:${user.id}`, 60, 60e3);
+    const body = await readJson(ctx.req);
+    const placed = body.lat != null && body.lng != null;
+    const finished = await submitFrance(user.id, String(body.date), body.idx, placed ? Number(body.lat) : null, placed ? Number(body.lng) : null);
+    const state = await getFranceState(user.id, String(body.date), { open: false });
+    const answer = state.done.at(-1);
+    await track('reponse', whoIs(ctx), {
+      partie: 'france',
+      lieu: answer.idx + 1,
+      titre: answer.title,
+      type: answer.category,
+      manque: answer.missed,
+      km: answer.missed ? undefined : Math.round(answer.distKm),
+      points: answer.points,
+      secondes: Math.round(answer.seconds * 10) / 10,
+      lat: answer.guess ? Math.round(answer.guess.lat * 1000) / 1000 : undefined,
+      lng: answer.guess ? Math.round(answer.guess.lng * 1000) / 1000 : undefined,
+    });
+    if (finished) {
+      await track('partie_fin', whoIs(ctx), { partie: 'france', score: state.score, maximum: state.maxScore, secondes: Math.round(state.seconds) });
+    }
+    sendJson(ctx.res, 200, state);
+  }],
+
   ['GET', /^\/api\/leaderboard$/, async (ctx) => {
-    const board = await leaderboard(ctx.url.searchParams.get('scope'), todayStr(), ctx.user?.id ?? null);
+    const scope = ctx.url.searchParams.get('scope');
+    const board = scope === 'france'
+      ? await franceBoard(todayStr(), ctx.user?.id ?? null)
+      : await leaderboard(scope, todayStr(), ctx.user?.id ?? null);
     await track('classement', whoIs(ctx), { vue: board.scope });
     sendJson(ctx.res, 200, board);
   }],
@@ -624,6 +673,8 @@ const server = createServer((req, res) => {
 
 const seeded = await seedCatalog();
 if (seeded) console.log(`catalogue : ${seeded} lieux chargés`);
+const seededFrance = await seedFrance();
+if (seededFrance) console.log(`mode France : ${seededFrance} lieux chargés`);
 const daily = await ensureDaily(todayStr());
 await purgeOldPractice();
 await purgeExpiredSessions();

@@ -4,6 +4,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { config } from './config.js';
 import { db, now, tx } from './db.js';
+// Crée les tables du mode France avant que les requêtes ci-dessous les citent.
+import './france.js';
 import { decoded } from './request.js';
 
 const SESSION_DAYS = 365;
@@ -201,6 +203,13 @@ const guestDatesStmt = db.prepare(`
   AND date NOT IN (SELECT date FROM guesses WHERE user_id = ?)`);
 const moveStmts = ['guesses', 'results', 'progress'].map((table) => db.prepare(`UPDATE ${table} SET user_id = ? WHERE user_id = ? AND date = ?`));
 const clearProgressStmt = db.prepare('DELETE FROM progress WHERE user_id = ? AND date = ?');
+// Parties du mode France : celles des jours où l'autre fiche n'a rien ouvert
+// suivent. france_progress passe en dernier, la condition le relit.
+const moveFranceStmts = ['france_results', 'france_guesses', 'france_progress'].map((table) => db.prepare(`
+  UPDATE ${table} SET user_id = ? WHERE user_id = ? AND date NOT IN (SELECT date FROM france_progress WHERE user_id = ?)`));
+async function moveFrance(fromId, intoId) {
+  for (const stmt of moveFranceStmts) await stmt.run(intoId, fromId, intoId);
+}
 
 // Verse les parties d'un invité dans un compte, puis supprime l'invité.
 // Seules les dates que le compte n'a pas jouées sont reprises.
@@ -209,6 +218,7 @@ async function absorbGuest(guestId, ownerId) {
     await clearProgressStmt.run(ownerId, date);
     for (const stmt of moveStmts) await stmt.run(ownerId, guestId, date);
   }
+  await moveFrance(guestId, ownerId);
   await deleteUserStmt.run(guestId);
 }
 
@@ -354,6 +364,7 @@ export async function mergePlayers(fromId, intoId) {
     await moveSessionsStmt.run(intoId, fromId);
     await movePinsStmt.run(intoId, fromId);
     await moveEventsStmt.run(intoId, fromId);
+    await moveFrance(fromId, intoId);
     await deleteUserStmt.run(fromId);
     return plan;
   });
