@@ -4,6 +4,13 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
+## [Non publié]
+
+### Modifié
+
+- L'adresse du jeu ouvre toujours la page d'accueil, avec les pastilles Monde, France et Live, même quand la partie du jour est finie. Le bouton "Voir mon résultat" y mène au résultat.
+- L'écran de résultat a un bouton "Revenir à l'accueil", dans tous les modes.
+
 ## [0.6.0] - 2026-12-17
 
 ### Ajouté
