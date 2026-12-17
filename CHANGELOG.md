@@ -4,11 +4,11 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
-## [Non publié]
+## [0.6.0] - 2026-12-17
 
 ### Ajouté
 
-- Un deuxième mode de jeu, France. La partie d'origine s'appelle désormais Monde, et la page d'accueil propose les deux.
+- Un deuxième mode de jeu, France. La partie d'origine s'appelle désormais Monde, et la page d'accueil propose Monde, France et Live.
 - Le mode France reprend les règles de Monde : 10 lieux par jour, la même partie pour tous, 30 secondes par lieu, 3 bonus sans frontières qui comptent double. Tous les lieux sont en France métropolitaine.
 - Une partie France compte 5 villes, 2 régions ou départements, 2 monuments ou sites et 1 lieu de nature. 313 lieux en tout, dont les 13 régions et 95 départements.
 - La carte du mode France est cadrée sur la France et ne peut pas en sortir.
