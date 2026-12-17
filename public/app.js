@@ -1356,7 +1356,6 @@ function renderFinished() {
   const aside = daily.practice || Boolean(app.room);
   $('shareBtn').hidden = aside;
   $('heroBoard').hidden = aside;
-  $('backBtn').hidden = !aside;
   // Le mode France n'a ni stats par thème ni partie d'essai. Chaque mode du
   // jour mène à l'autre.
   $('heroStats').hidden = france;
@@ -1472,9 +1471,12 @@ async function startPractice() {
   }
 }
 
+// Retour à la page d'accueil depuis un résultat. Une partie France revient
+// à l'accueil France, une partie d'essai ou de salon à celui de Monde.
 async function backToDaily() {
+  const mode = inFrance() ? 'france' : 'classique';
   leaveLiveView();
-  await enterDaily().catch((err) => toast(err.message));
+  await enterMode(mode).catch((err) => toast(err.message));
 }
 
 // Signale au serveur un événement que seul le navigateur connaît. Un échec
@@ -2500,17 +2502,20 @@ function renderStart(state) {
   $('startNumber').textContent = `n°${state.number}`;
   paintModes();
   $('startTitle').textContent = date[0].toUpperCase() + date.slice(1);
-  $('startLead').textContent = begun
-    ? `Tu en es au lieu ${state.done.length + 1} sur ${state.total}, avec ${fmtPoints(state.score)}.`
-    : france
-      ? `${state.total} lieux de France à placer, ${limit} secondes pour chacun.`
-      : `${state.total} lieux à placer, ${limit} secondes pour chacun.`;
-  $('startBtn').textContent = begun ? 'Reprendre la partie' : 'Commencer la partie';
+  const where = france ? 'lieux de France' : 'lieux';
+  $('startLead').textContent = state.finished
+    ? `Partie terminée avec ${fmtPoints(state.score)} sur ${number.format(state.maxScore)}.`
+    : begun
+      ? `Tu en es au lieu ${state.done.length + 1} sur ${state.total}, avec ${fmtPoints(state.score)}.`
+      : `${state.total} ${where} à placer, ${limit} secondes pour chacun.`;
+  $('startBtn').textContent = state.finished ? 'Voir mon résultat' : begun ? 'Reprendre la partie' : 'Commencer la partie';
   // Un lieu resté ouvert au-delà de la limite est perdu : le dire avant que
   // le joueur ne le découvre en appuyant.
-  $('startNote').textContent = state.running
-    ? `Le lieu ${state.running.idx + 1} est resté ouvert plus de ${limit} secondes. Il vaut zéro.`
-    : `Le chrono du ${begun ? 'lieu suivant' : 'premier lieu'} démarre quand tu appuies.`;
+  $('startNote').textContent = state.finished
+    ? 'La prochaine partie arrive à minuit.'
+    : state.running
+        ? `Le lieu ${state.running.idx + 1} est resté ouvert plus de ${limit} secondes. Il vaut zéro.`
+      : `Le chrono du ${begun ? 'lieu suivant' : 'premier lieu'} démarre quand tu appuies.`;
   $('startPracticeNote').textContent = `${state.total} autres lieux, hors classement.`;
   $('startBtn').focus({ preventScroll: true });
 
@@ -2526,8 +2531,9 @@ function renderStart(state) {
 
 // Entrée dans la partie du jour. Demander l'état complet dévoile un lieu et
 // lance son chrono : la page regarde donc d'abord où en est le joueur, sans
-// rien ouvrir. Elle ne va droit à la partie que si celle-ci est finie, ou si
-// un lieu est déjà ouvert et que son chrono court encore.
+// rien ouvrir. Elle ne va droit à la partie que si un lieu est déjà ouvert et
+// que son chrono court encore. Une partie finie passe aussi par la page
+// d'accueil, qui montre les modes et mène au résultat.
 async function enterDaily() {
   warmMap();
   dailyEntry += 1;
@@ -2540,10 +2546,7 @@ async function enterDaily() {
   const state = await api('/api/daily?apercu=1');
   // Le joueur a lancé la partie pendant l'appel : sa demande passe devant.
   if (entry !== dailyEntry) return;
-  if (state.finished) {
-    show('game');
-    showState(state);
-  } else if (state.running && state.running.elapsedSeconds < state.speed.limitSeconds) {
+  if (state.running && state.running.elapsedSeconds < state.speed.limitSeconds) {
     await showGame();
   } else {
     show('start');
@@ -2564,10 +2567,7 @@ async function enterFrance() {
   const state = await api('/api/france?apercu=1');
   if (entry !== dailyEntry) return;
   app.frame = state.frame;
-  if (state.finished) {
-    show('game');
-    showState(state);
-  } else if (state.running && state.running.elapsedSeconds < state.speed.limitSeconds) {
+  if (state.running && state.running.elapsedSeconds < state.speed.limitSeconds) {
     await showGame();
   } else {
     show('start');

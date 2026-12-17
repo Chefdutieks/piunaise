@@ -58,6 +58,11 @@ test('la partie du jour ne s\'ouvre pas sans que le joueur l\'ait demandé', () 
   }
   assert.match(functions.get('enterDaily'), /api\('\/api\/daily\?apercu=1'\)/);
   assert.match(functions.get('enterFrance'), /api\('\/api\/france\?apercu=1'\)/);
+  // Une partie finie passe aussi par la page d'accueil, où sont les modes.
+  for (const name of ['enterDaily', 'enterFrance']) {
+    assert.doesNotMatch(functions.get(name), /showState\(/, `${name} saute la page d'accueil`);
+  }
+  assert.match(functions.get('renderStart'), /'Voir mon résultat'/);
   assert.match(app, /const enterMode = async \(mode = app\.startMode\) => \(mode === 'live' \? openLiveEntry\(\) : mode === 'france' \? enterFrance\(\) : enterDaily\(\)\);/);
 });
 
