@@ -19,7 +19,7 @@ const TIMINGS = new Set(['carte_style', 'carte_prete', 'ouverture_carte', 'hublo
 // joueur connu. Jusqu'à la 0.3.1, "accueil" désignait la page de connexion
 // et "depart" la page d'accueil : "depart" reste accepté pour les pages
 // encore ouvertes avec l'ancien script.
-const VIEWS = new Set(['connexion', 'accueil', 'depart', 'partie', 'resultat', 'admin']);
+const VIEWS = new Set(['connexion', 'accueil', 'depart', 'salon', 'partie', 'resultat', 'admin']);
 const NETWORKS = new Set(['slow-2g', '2g', '3g', '4g']);
 const API_PATH = /^\/(api|auth)\/[a-z0-9/_-]{1,60}$/;
 

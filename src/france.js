@@ -207,7 +207,7 @@ export async function ensureFranceDay(date) {
     const existing = await getDayStmt.get(date);
     if (existing) return existing;
     const picks = drawDosed(await candidatesStmt.all(), rngFor(`france:${date}`), new Set(), TOTAL_PINS, {
-      themes: FRANCE_THEMES,
+      themeQuota: FRANCE_THEMES,
       themeOfRow: themeOfPlace,
     });
     if (picks.length < TOTAL_PINS) throw new GameError('Le catalogue France ne contient pas assez de lieux.', 500);

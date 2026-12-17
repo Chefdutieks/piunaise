@@ -72,10 +72,12 @@
     <section class="airlock" id="start" hidden>
       <div class="airlock-head">
         <!-- Les modes de jeu. Monde est la partie du jour d'origine, France
-             la même partie sur la carte de France. -->
+             la même partie sur la carte de France, Live un salon entre amis
+             qui joue les mêmes lieux en même temps. -->
         <div class="modes" role="tablist" aria-label="Mode de jeu">
           <button class="mode" type="button" role="tab" data-mode="classique" aria-selected="true">Monde</button>
           <button class="mode" type="button" role="tab" data-mode="france" aria-selected="false">France</button>
+          <button class="mode" type="button" role="tab" data-mode="live" aria-selected="false">Live</button>
         </div>
         <p class="start-number" id="startNumber"></p>
         <h1 id="startTitle"></h1>
@@ -93,6 +95,34 @@
         <p class="note" id="startPracticeNote"></p>
         <p class="start-board" id="startBoard"></p>
       </div>
+    </section>
+
+    <!-- Mode Live : ouvrir un salon, en rejoindre un, puis attendre le départ. -->
+    <section class="salon" id="live" hidden>
+      <div class="salon-entry" id="liveEntry">
+        <h1>Jouer en live</h1>
+        <p class="lead">Ouvre un salon et donne son code à tes amis. Vous jouez les mêmes lieux en même temps, et le classement du salon s'affiche après chaque lieu.</p>
+        <button class="btn primary" id="liveCreate" type="button">Ouvrir un salon</button>
+        <form id="liveJoinForm" class="stack" autocomplete="off">
+          <label for="liveCodeInput">Code d'un salon</label>
+          <div class="row">
+            <input id="liveCodeInput" type="text" maxlength="4" minlength="4" required placeholder="ABCD" autocapitalize="characters" spellcheck="false">
+            <button class="btn outline" type="submit">Rejoindre</button>
+          </div>
+        </form>
+        <p class="note">Une partie de salon ne compte pas au classement du jour.</p>
+      </div>
+      <div class="salon-lobby" id="liveLobby" hidden>
+        <p class="salon-label">Code du salon</p>
+        <p class="salon-code" id="liveCode"></p>
+        <button class="btn outline" id="liveCopy" type="button">Copier le lien du salon</button>
+        <!-- Réglages de la partie : l'hôte les choisit, les autres les voient. -->
+        <div class="salon-settings" id="liveSettings"></div>
+        <ol class="salon-players" id="livePlayers"></ol>
+        <p class="lead" id="liveWait"></p>
+        <button class="btn primary" id="liveStart" type="button" hidden>Lancer la partie</button>
+      </div>
+      <button class="btn ghost" id="liveLeave" type="button">Revenir à l'accueil</button>
     </section>
 
     <!-- Partie -->
@@ -150,6 +180,12 @@
       <div class="actionbar" id="actionbar">
         <p class="status" id="status"></p>
         <button class="btn primary" id="primary" type="button" disabled>Valider</button>
+      </div>
+
+      <!-- Classement du salon, en mode Live. -->
+      <div class="live-board" id="liveBoard" hidden>
+        <p class="live-board-head" id="liveBoardHead"></p>
+        <ol id="liveBoardRows"></ol>
       </div>
 
       <ol class="recap" id="recap" hidden></ol>

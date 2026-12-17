@@ -58,7 +58,7 @@ test('la partie du jour ne s\'ouvre pas sans que le joueur l\'ait demandé', () 
   }
   assert.match(functions.get('enterDaily'), /api\('\/api\/daily\?apercu=1'\)/);
   assert.match(functions.get('enterFrance'), /api\('\/api\/france\?apercu=1'\)/);
-  assert.match(app, /const enterMode = \(mode = app\.startMode\) => \(mode === 'france' \? enterFrance\(\) : enterDaily\(\)\);/);
+  assert.match(app, /const enterMode = async \(mode = app\.startMode\) => \(mode === 'live' \? openLiveEntry\(\) : mode === 'france' \? enterFrance\(\) : enterDaily\(\)\);/);
 });
 
 test('une coupure de réseau donne un message en français, pas celui du navigateur', () => {

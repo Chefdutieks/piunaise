@@ -263,6 +263,25 @@ const SCHEMA = `
     data TEXT
   );
   CREATE INDEX IF NOT EXISTS events_by_day ON events (day, type);
+  -- Mode Live : un salon, sa partie partagée et ses joueurs. round est le
+  -- lieu ouvert ou à venir, vide avant le départ. round_at, en ms, est
+  -- l'instant où ce lieu s'ouvre pour tout le salon.
+  CREATE TABLE IF NOT EXISTS live_rooms (
+    code TEXT PRIMARY KEY,
+    game TEXT NOT NULL UNIQUE,
+    host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    settings TEXT,
+    round INTEGER,
+    round_at INTEGER,
+    ended_at INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS live_players (
+    code TEXT NOT NULL REFERENCES live_rooms(code) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    joined_at INTEGER NOT NULL,
+    PRIMARY KEY (code, user_id)
+  );
 `;
 
 // La base : un fichier SQLite par défaut, ou Postgres quand DATABASE_URL est
@@ -290,6 +309,8 @@ const ADDED_COLUMNS = [
   ['guesses', 'speed', 'REAL'],
   // 1 quand le temps s'est écoulé sans punaise posée : le lieu vaut zéro.
   ['guesses', 'missed', 'INTEGER'],
+  // Réglages d'un salon du mode Live, en JSON.
+  ['live_rooms', 'settings', 'TEXT'],
 ];
 for (const [table, column, type] of ADDED_COLUMNS) {
   if (!(await db.hasColumn(table, column))) await db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
@@ -309,7 +330,7 @@ if (db.engine === 'postgres') {
   // Supabase publie toute table du schéma public par son API. La sécurité
   // par ligne, sans aucune règle, ferme cet accès : seul ce serveur,
   // connecté en propriétaire, lit et écrit.
-  for (const table of ['meta', 'users', 'identities', 'sessions', 'pins', 'dailies', 'daily_pins', 'progress', 'guesses', 'results', 'events']) {
+  for (const table of ['meta', 'users', 'identities', 'sessions', 'pins', 'dailies', 'daily_pins', 'progress', 'guesses', 'results', 'events', 'live_rooms', 'live_players']) {
     await db.exec(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`);
   }
 }

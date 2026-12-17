@@ -1,6 +1,6 @@
 // Statistiques par thème : ce que chaque joueur réussit, lieu par lieu.
-// Tout se lit dans les réponses des vraies parties. Les parties d'essai ne
-// comptent pas, comme au classement.
+// Tout se lit dans les réponses des vraies parties. Les parties d'essai et
+// de salon ne comptent pas, comme au classement.
 
 import { CATEGORIES, THEMES, db, themeOf } from './db.js';
 import { BONUS_MULTIPLIER, BONUS_PINS } from './game.js';
@@ -26,7 +26,7 @@ const cellsStmt = db.prepare(`
   JOIN daily_pins dp ON dp.date = g.date AND dp.idx = g.idx
   JOIN pins p ON p.id = dp.pin_id
   JOIN (SELECT date, COUNT(*) AS n FROM daily_pins GROUP BY date) t ON t.date = g.date
-  WHERE g.date NOT LIKE 'essai-%'
+  WHERE g.date NOT LIKE 'essai-%' AND g.date NOT LIKE 'live-%'
   GROUP BY g.user_id, p.category`);
 const playersStmt = db.prepare('SELECT id, pseudo, kind FROM users');
 

@@ -16,6 +16,7 @@ Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mine
 - Une ville du mode France se joue sur le contour de sa commune : cliquer n'importe où dans la commune vaut le score plein.
 - Le score suit l'échelle de la France : il reste 37 points sur 100 à 100 km du bord de la zone, 50 km pour une région ou un département.
 - Le mode France a son onglet au classement et son résultat à copier. L'écran de résultat de chaque mode mène à l'autre.
+- Mode Live : un salon entre amis, choisi par la pastille "Live" de la page d'accueil. L'hôte partage un code de quatre lettres et règle la partie : 5, 10 ou 15 lieux, 15, 30 ou 60 secondes par lieu, une difficulté et un thème. Jusqu'à 12 joueurs jouent les mêmes lieux en même temps, et le classement du salon s'affiche 8 secondes après chaque lieu. Une partie de salon ne compte pas au classement du jour.
 
 ## [0.5.3] - 2026-12-02
 
