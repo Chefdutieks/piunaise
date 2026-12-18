@@ -150,6 +150,7 @@ test('live : le lieu se ferme quand tout le salon a répondu, puis la pause mont
   // La pause montre la punaise de chacun, et le lieu fermé.
   assert.equal(pause.closed, 0);
   assert.ok(pause.players.every((p) => Number.isFinite(p.last.lat) && Number.isFinite(p.last.lng)));
+  assert.ok(pause.players.every((p) => p.pins === undefined), 'les punaises de toute la partie attendent la fin');
   // Une réponse en retard au lieu fermé est refusée.
   await assert.rejects(live.submitLiveGuess(guest, code, 0, 0, 0), { status: 409 });
 });
@@ -166,6 +167,9 @@ test('live : à la fin du temps, les absents prennent zéro et la partie continu
   assert.equal(end.phase, 'end');
   assert.equal(end.game.done.length, end.game.total);
   assert.equal(end.game.finished, true);
+  // L'écran de fin reçoit la punaise de chacun sur chaque lieu.
+  assert.ok(end.players.every((p) => p.pins.length === end.game.total));
+  assert.ok(end.players.every((p) => p.pins.every((pin) => pin.missed && pin.lat === undefined)));
 });
 
 test('live : une partie de salon ne compte ni au classement ni dans les stats', async () => {

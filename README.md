@@ -82,6 +82,7 @@ Sur la page d'accueil, la pastille "Live" ouvre un salon entre amis. Le mode Mon
 - Chaque lieu s'ouvre au même instant pour tous, après un compte à rebours de 4 secondes pour le premier.
 - Un lieu se ferme quand tout le salon a répondu, ou à la fin du temps. Un joueur sans réponse prend zéro.
 - Entre deux lieux, une pause de 10 secondes montre le classement du salon et la punaise de chaque joueur sur la carte, avec son pseudo et ses points. Le lieu suivant s'ouvre ensuite sur la carte dézoomée.
+- Après le dernier lieu, la carte montre aussi la punaise de chacun. L'écran de fin donne le classement final, et chaque lieu de la liste montre où chacun a visé.
 - Une partie France de salon ne compte pas au classement France.
 - Une partie de salon ne compte ni au classement ni dans les stats, et ne consomme aucun lieu de la partie du jour.
 - Le serveur tient l'horloge du salon. Chaque page relit le salon une fois par seconde (`src/live.js`, réglages dans `LIVE`).

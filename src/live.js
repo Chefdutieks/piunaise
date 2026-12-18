@@ -249,6 +249,11 @@ export async function roomState(userId, code, at = Date.now()) {
     const id = Number(p.user_id);
     const mine = answers.filter((a) => Number(a.user_id) === id);
     const last = mine.find((a) => Number(a.idx) === lastClosed);
+    const pin = (a) => ({
+      points: Number(a.points),
+      missed: Boolean(Number(a.missed)),
+      ...(Number(a.missed) ? {} : { lat: Number(a.lat), lng: Number(a.lng) }),
+    });
     return {
       pseudo: p.pseudo,
       me: id === userId,
@@ -257,11 +262,10 @@ export async function roomState(userId, code, at = Date.now()) {
       // Points du dernier lieu fermé : null avant le premier.
       // Avec la punaise posée, que la pause montre sur la carte de tous : le
       // lieu est fermé, plus rien à cacher.
-      last: last ? {
-        points: Number(last.points),
-        missed: Boolean(Number(last.missed)),
-        ...(Number(last.missed) ? {} : { lat: Number(last.lat), lng: Number(last.lng) }),
-      } : null,
+      last: last ? pin(last) : null,
+      // La partie finie, la punaise de chacun sur chaque lieu, dans l'ordre
+      // des lieux : l'écran de fin les montre lieu par lieu.
+      ...(phase === 'end' ? { pins: [...mine].sort((x, y) => Number(x.idx) - Number(y.idx)).map(pin) } : {}),
       // A déjà répondu au lieu ouvert.
       answered: phase === 'play' && mine.some((a) => Number(a.idx) === room.round),
     };

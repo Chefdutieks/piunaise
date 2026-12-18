@@ -4,6 +4,19 @@ Les numéros suivent le versionnage sémantique : `majeure.mineure.correctif`. L
 
 Tant que la majeure vaut 0, les règles du jeu peuvent encore changer d'une mineure à l'autre.
 
+## [Non publié]
+
+### Ajouté
+
+- Après le dernier lieu d'un salon, la carte montre la punaise de chaque joueur, comme entre deux lieux. Le résultat s'ouvre quand tout le salon a répondu.
+- Sur l'écran de fin d'un salon, un lieu touché dans la liste montre où chacun a visé, avec son pseudo et ses points.
+
+### Modifié
+
+- Le classement du salon se lit en liste entre deux lieux : rang, places gagnées ou perdues, points du lieu, total. Les ex aequo partagent leur rang.
+- Pendant un lieu, la bande du classement pâlit les joueurs qui cherchent encore. Un rond laiton marque ceux qui ont répondu.
+- À la fin d'un salon, le classement final passe sous le score, avant la carte, avec l'écart au premier.
+
 ## [0.6.2] - 2026-12-17
 
 ### Ajouté
