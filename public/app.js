@@ -1152,7 +1152,8 @@ function renderReveal(item) {
     h('small', { text: `${gap}${slow ? `, vitesse ${item.speedPct} %` : ''}` }));
   $('status').className = 'status result';
   $('status').replaceChildren(h('span', { class: 'tally' }, score, times), outcome);
-  $('primary').textContent = daily.finished ? 'Voir le résultat' : app.room ? 'Attends le salon' : 'Suivant';
+  // En salon, le résultat attend que tout le monde ait répondu au dernier lieu.
+  $('primary').textContent = daily.finished && !roomPlaying() ? 'Voir le résultat' : app.room ? 'Attends le salon' : 'Suivant';
   $('primary').disabled = true;
   setLegend({ borders: true, zone: false });
   renderDots({ pending: item.idx });
@@ -1242,7 +1243,7 @@ function renderReveal(item) {
           setLegend({ borders: true, zone: true });
           // Le joueur pressé peut passer au lieu suivant dès qu'il a vu le lieu.
           // En salon, le lieu suivant s'ouvre pour tous en même temps.
-          if (!app.room || daily.finished) $('primary').disabled = false;
+          if (!app.room || (daily.finished && !roomPlaying())) $('primary').disabled = false;
         },
       },
       { at: arrival + REVEAL.flash, run: () => live() && setZones(true) },
@@ -1366,6 +1367,8 @@ function renderFinished() {
   $('heroSignin').hidden = !(app.me.kind === 'guest' && app.providers.length > 0);
   if (app.room) {
     $('heroMeta').textContent = roomRank();
+    // En salon, le classement passe juste sous le score, avant la carte.
+    $('hero').after($('liveBoard'));
     renderLiveBoard();
   } else if (!daily.practice) {
     api(`/api/leaderboard?scope=${france ? 'france' : 'day'}`).then((board) => {
@@ -1375,10 +1378,13 @@ function renderFinished() {
   }
 
   const pairs = daily.done.map((item, i) => pairOf(item, String(i + 1)));
+  if (app.room) clearPins(roomPins);
   $('recap').replaceChildren(...daily.done.map((item, i) => h('li', {
     class: item.bonus ? 'bonus' : '',
     onclick: () => {
-      focusPair(pairs[i].bounds, item.precision);
+      // En salon, le lieu choisi montre aussi la punaise de chacun.
+      if (app.room) showPlacePins(i, pairs[i]);
+      else focusPair(pairs[i].bounds, item.precision);
       $('map').scrollIntoView({ behavior: 'smooth', block: 'center' });
     },
   },
@@ -1428,6 +1434,7 @@ function showState(state) {
   app.daily = state;
   $('dailyNumber').textContent = app.room ? `salon ${app.room.code}` : state.practice ? 'essai' : `n°${state.number}`;
   $('liveBoard').hidden = !app.room;
+  $('actionbar').after($('liveBoard'));
   $('game').classList.remove('finished', 'bare');
   $('hero').hidden = true;
   $('recap').hidden = true;
@@ -2299,7 +2306,15 @@ function applyRoom(state) {
   if (app.phase === 'reveal' && !game.finished) {
     $('primary').textContent = state.phase === 'pause' ? `Suite dans ${Math.ceil(state.opensIn)} s` : 'Attends le salon';
   }
-  if (state.phase === 'pause' && app.phase === 'reveal' && shownClosed !== state.closed) showRoomPins(state);
+  // Après le dernier lieu, la carte montre aussi la punaise de chacun, et le
+  // joueur passe au résultat quand il le veut.
+  if ((state.phase === 'pause' || state.phase === 'end') && app.phase === 'reveal' && shownClosed !== state.closed) {
+    showRoomPins(state);
+    if (state.phase === 'end') {
+      $('primary').textContent = 'Voir le résultat';
+      $('primary').disabled = false;
+    }
+  }
   renderLiveBoard();
 }
 
@@ -2318,30 +2333,47 @@ function showRoomPins(state) {
   endSequence();
   $('placeInfo').hidden = true;
   $('speed').hidden = false;
-  const others = state.players.filter((p) => !p.me && p.last && !p.last.missed);
+  const others = state.players.filter((p) => !p.me && p.last && !p.last.missed)
+    .map((p) => ({ pseudo: p.pseudo, pin: p.last }));
   onMap(() => {
     app.map.resize();
-    clearPins(roomPins);
-    const lngs = [mine.target.lng];
-    const lats = [mine.target.lat];
-    if (mine.guess) {
-      lngs.push(mine.guess.lng);
-      lats.push(mine.guess.lat);
-    }
-    for (const p of others) {
-      addPin(app.map, roomPins, [p.last.lng, p.last.lat], 'other', p.pseudo.slice(0, 1).toUpperCase());
-      const tag = h('div', { class: 'player-tag' }, h('span', { text: `${p.pseudo} ${fmtPoints(p.last.points)}` }));
-      roomPins.push(new maplibregl.Marker({ element: tag, anchor: 'top' }).setLngLat([p.last.lng, p.last.lat]).addTo(app.map));
-      lngs.push(p.last.lng);
-      lats.push(p.last.lat);
-    }
-    if (others.length === 0) return;
-    app.map.fitBounds([[Math.min(...lngs), Math.max(-85, Math.min(...lats))], [Math.max(...lngs), Math.min(85, Math.max(...lats))]], {
-      // En bas, la place de la légende.
-      padding: { top: 70, bottom: 120, left: 50, right: 60 }, maxZoom: 9, duration: reducedMotion() ? 0 : 700,
-    });
+    // Le cadre garde la réponse du joueur et toute la zone du lieu.
+    drawPlayerPins(others, [...pairOf(mine).bounds]);
   });
 }
+
+// Une punaise grise par joueur, avec son pseudo et ses points. La carte se
+// cadre sur ces punaises et sur les points donnés, ceux du lieu.
+function drawPlayerPins(others, points) {
+  clearPins(roomPins);
+  for (const { pseudo, pin } of others) {
+    addPin(app.map, roomPins, [pin.lng, pin.lat], 'other', pseudo.slice(0, 1).toUpperCase());
+    const tag = h('div', { class: 'player-tag' }, h('span', { text: `${pseudo} ${fmtPoints(pin.points)}` }));
+    roomPins.push(new maplibregl.Marker({ element: tag, anchor: 'top' }).setLngLat([pin.lng, pin.lat]).addTo(app.map));
+    points.push([pin.lng, pin.lat]);
+  }
+  if (others.length === 0) return false;
+  const lngs = points.map((p) => p[0]);
+  const lats = points.map((p) => p[1]);
+  app.map.fitBounds([[Math.min(...lngs), Math.max(-85, Math.min(...lats))], [Math.max(...lngs), Math.min(85, Math.max(...lats))]], {
+    // En bas, la place de la légende.
+    padding: { top: 70, bottom: 120, left: 50, right: 60 }, maxZoom: 9, duration: reducedMotion() ? 0 : 700,
+  });
+  return true;
+}
+
+// Écran de fin d'un salon : un lieu de la liste montre où chacun a visé.
+// Les autres lieux s'effacent, pour que chaque punaise se lise.
+function showPlacePins(idx, pair) {
+  const others = app.room.players.filter((p) => !p.me && p.pins?.[idx] && !p.pins[idx].missed)
+    .map((p) => ({ pseudo: p.pseudo, pin: p.pins[idx] }));
+  drawPairs([pair]);
+  if (!drawPlayerPins(others, [...pair.bounds])) focusPair(pair.bounds, app.daily.done[idx].precision);
+}
+
+// Vrai tant que le salon joue encore un lieu : le dernier lieu attend tout
+// le monde avant le résultat.
+const roomPlaying = () => Boolean(app.room) && app.room.phase !== 'end';
 
 // Rang du joueur dans le salon, pour l'écran de fin.
 function roomRank() {
@@ -2408,25 +2440,68 @@ function renderLobby(state) {
   if (state.phase === 'countdown') ensureGameMap();
 }
 
+// Rang de chaque score, ex aequo compris : 120, 90, 90, 40 donnent 1, 2, 2, 4.
+function ranksOf(scores) {
+  return scores.map((score) => 1 + scores.filter((other) => other > score).length);
+}
+
 // Le classement du salon, sous la carte pendant la partie et sous le score à
-// la fin. Pendant un lieu, il dit qui a répondu. Entre deux lieux, ce que
-// chacun vient de marquer.
+// la fin. Pendant un lieu, une bande dit qui a répondu. Entre deux lieux et à
+// la fin, une liste donne le rang, les places gagnées, les points du lieu et
+// le total.
 function renderLiveBoard() {
   const state = app.room;
   if (!state || !state.game) return;
+  const { players, phase } = state;
   $('liveBoard').hidden = false;
-  const answered = state.players.filter((p) => p.answered).length;
-  $('liveBoardHead').textContent = state.phase === 'end' ? 'Classement du salon'
-    : state.phase === 'pause' ? `Classement du salon, lieu suivant dans ${Math.ceil(state.opensIn)} s`
-      : `${answered} sur ${state.players.length} ${answered > 1 ? 'ont répondu' : 'a répondu'}`;
-  $('liveBoardRows').replaceChildren(...state.players.map((p, i) => {
-    const note = state.phase === 'play' ? (p.answered ? 'a répondu' : '')
-      : p.last ? (p.last.missed ? 'temps écoulé' : `+${number.format(p.last.points)}`) : '';
-    return h('li', { class: p.me ? 'me' : '' },
-      h('span', { text: `${i + 1}. ${p.pseudo}` }),
-      h('b', { text: number.format(p.score) }),
-      h('small', { text: note }));
+  $('liveBoard').classList.toggle('list', phase !== 'play');
+  const answered = players.filter((p) => p.answered).length;
+  const place = state.closed + 1;
+  // Le dernier lieu se dévoile encore : ses points passent avant les écarts.
+  const final = phase === 'end' && app.phase === 'finished';
+  $('liveBoardHead').textContent = phase === 'end' ? 'Classement final'
+    : phase === 'pause' ? `Classement après le lieu ${place}, suite dans ${Math.ceil(state.opensIn)} s`
+      : `${answered} sur ${players.length} ${answered > 1 ? 'ont répondu' : 'a répondu'}`;
+  const ranks = ranksOf(players.map((p) => p.score));
+  // Rang avant le dernier lieu fermé, pour les places gagnées ou perdues.
+  const before = ranksOf(players.map((p) => p.score - (p.last?.points ?? 0)));
+  const leader = players[0]?.score ?? 0;
+  $('liveBoardFoot').hidden = !final;
+  $('liveBoardRows').replaceChildren(...players.map((p, i) => {
+    if (phase === 'play') {
+      return h('li', { class: [p.me ? 'me' : '', p.answered ? 'done' : 'waiting'].join(' ') },
+        h('span', { class: 'rank', text: String(ranks[i]) }),
+        h('span', { class: 'who', text: p.pseudo }),
+        h('b', { text: number.format(p.score) }),
+        p.answered ? h('i', { class: 'answered', title: 'a répondu' }) : null);
+    }
+    const moved = place > 1 ? before[i] - ranks[i] : 0;
+    const note = final ? (ranks[i] === 1 ? 'en tête' : `à ${fmtPoints(leader - p.score)}`)
+      : p.last ? (p.last.missed ? 'temps écoulé' : `+${fmtPoints(p.last.points)}`) : '';
+    return h('li', { class: [p.me ? 'me' : '', ranks[i] === 1 ? 'first' : ''].join(' ') },
+      h('span', { class: 'rank', text: String(ranks[i]) }),
+      h('span', { class: 'who' },
+        h('span', { text: p.pseudo }),
+        moved !== 0 && !final ? h('i', {
+          class: `move ${moved > 0 ? 'up' : 'down'}`,
+          title: moved > 0 ? `gagne ${plural(moved, 'place', 'places')}` : `perd ${plural(-moved, 'place', 'places')}`,
+          text: String(Math.abs(moved)),
+        }) : null),
+      h('small', { text: note }),
+      h('b', { text: number.format(p.score) }));
   }));
+  // Le joueur se voit toujours, même au fond d'un grand salon. Seule la
+  // liste défile, jamais la page.
+  const list = $('liveBoardRows');
+  const me = list.querySelector('.me');
+  if (me) {
+    const box = list.getBoundingClientRect();
+    const row = me.getBoundingClientRect();
+    if (row.bottom > box.bottom) list.scrollTop += row.bottom - box.bottom;
+    if (row.top < box.top) list.scrollTop -= box.top - row.top;
+    if (row.right > box.right) list.scrollLeft += row.right - box.right;
+    if (row.left < box.left) list.scrollLeft -= box.left - row.left;
+  }
 }
 
 // ---- Page d'accueil : le sas ------------------------------------------------

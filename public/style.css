@@ -587,17 +587,50 @@ main { position: relative; }
 
 /* Classement du salon pendant la partie : une bande sous la barre d'action,
    un bloc par joueur, qui défile de côté quand le salon est grand. */
+/* Classement du salon. Pendant un lieu, une bande de pastilles carrées :
+   celles des joueurs qui cherchent encore restent pâles. Entre deux lieux et
+   à la fin, une liste : rang, pseudo, places gagnées, points du lieu, total. */
 .live-board { flex: 0 0 auto; padding: 8px 14px 10px; background: var(--encre); color: var(--blanc); }
 .live-board-head { font-size: 14px; font-weight: 600; }
-.live-board ol { list-style: none; display: flex; gap: 6px; margin: 6px 0 0; padding: 0; overflow-x: auto; }
-.live-board li { flex: none; display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; background: rgba(255, 255, 255, 0.1); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.live-board-foot { margin-top: 10px; font-size: 14px; opacity: 0.8; }
+.live-board ol { list-style: none; display: flex; gap: 6px; margin: 6px 0 0; padding: 0; overflow-x: auto; font-variant-numeric: tabular-nums; }
+.live-board li { flex: none; display: flex; align-items: baseline; gap: 6px; padding: 5px 9px; background: rgba(255, 255, 255, 0.1); white-space: nowrap; }
+.live-board li.waiting { color: rgba(255, 255, 255, 0.55); }
+/* Un rond plein : ce joueur a posé sa punaise. */
+.live-board .answered { align-self: center; width: 9px; height: 9px; border-radius: 50%; background: var(--laiton); }
+.live-board li.me .answered { background: var(--encre); }
 .live-board li.me { background: var(--laiton); color: var(--encre); }
+.live-board .rank { font-size: 15px; font-weight: 800; font-stretch: 75%; }
+.live-board .who { font-weight: 600; }
 .live-board li b { font-size: 20px; font-weight: 800; font-stretch: 75%; }
 .live-board li small { font-size: 13px; font-weight: 700; opacity: 0.8; }
-/* En fin de partie, la bande devient le classement final, sous le score. */
+
+.live-board.list ol { display: grid; gap: 3px; max-height: 30dvh; overflow: auto; }
+.live-board.list li { display: grid; grid-template-columns: 2ch minmax(0, 1fr) auto minmax(5ch, auto); align-items: baseline; gap: 10px; padding: 5px 12px; }
+.live-board.list .rank { font-size: 20px; text-align: right; }
+.live-board.list .who { display: flex; align-items: center; gap: 8px; overflow: hidden; font-size: 17px; }
+.live-board.list .who > span { overflow: hidden; text-overflow: ellipsis; }
+.live-board.list li small { font-size: 15px; opacity: 1; }
+.live-board.list li b { font-size: 24px; text-align: right; }
+/* Places gagnées ou perdues depuis le lieu d'avant : un triangle et le nombre. */
+.live-board .move { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; font-style: normal; font-weight: 800; }
+.live-board .move::before { content: ""; width: 9px; height: 7px; background: currentColor; }
+.live-board .move.up { color: var(--laiton); }
+.live-board .move.up::before { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.live-board .move.down { color: rgba(255, 255, 255, 0.6); }
+.live-board .move.down::before { clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.live-board li.me .move { color: var(--encre); }
+
+/* En fin de partie, la liste devient le classement final, sous le score. Le
+   premier passe en grand. */
 .game.finished .live-board { padding: 16px; }
-.game.finished .live-board ol { flex-direction: column; overflow: visible; max-width: 760px; }
-.game.finished .live-board li { justify-content: space-between; padding: 10px 14px; }
+.game.finished .live-board-head { font-size: 16px; }
+.game.finished .live-board.list ol { max-width: 760px; max-height: none; gap: 4px; margin-top: 10px; }
+.game.finished .live-board.list li { padding: 9px 14px; }
+.game.finished .live-board.list li.first { padding: 14px; }
+.game.finished .live-board.list li.first .rank,
+.game.finished .live-board.list li.first b { font-size: 34px; }
+.game.finished .live-board.list li.first .who { font-size: 22px; font-weight: 800; font-stretch: 75%; }
 
 /* ---- Fin de partie ---------------------------------------------------- */
 
